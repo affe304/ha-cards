@@ -12,6 +12,13 @@
  *   v2 -> customElements.define('grankulle-energy-card-v2', ...)
  */
 
+const ENTITY_ALT = {
+  frame_player: "media_player.65_the_frame_tq65ls03fauxxc",
+  frame_remote: "remote.65_the_frame_tq65ls03fauxxc",
+  ev_soc: "sensor.v60_laddningsniva_soc",             // Tibber's V60 sensors while the Volvo integration is unavailable
+  ev_soc_target: "sensor.v60_malladdningsniva",
+  ev_charging: "binary_sensor.v60_laddning",
+};
 const DEFAULT_ENTITIES = {
   battery_soc: "sensor.kallare_gx_device_dc_batteri_laddning",
   grid_phases: "sensor.kallare_gx_device_elnatsfaser",
@@ -116,8 +123,8 @@ const DEFAULT_ENTITIES = {
   zaptec_btn_stop: "button.zaptec_stoppa_laddning",
   zaptec_mode: "input_select.zaptec_ev_mode",
   ess_min_soc: "number.kallare_gx_device_ess_minsta_soc_grans",
-  frame_player: "media_player.65_the_frame_tq65ls03fauxxc",   // Samsung The Frame (samsungtv)
-  frame_remote: "remote.65_the_frame_tq65ls03fauxxc",
+  frame_player: "media_player.65_the_frame_tq65ls03fauxxc_2",   // Samsung The Frame (samsungtv)
+  frame_remote: "remote.65_the_frame_tq65ls03fauxxc_2",
   frame_cast: "media_player.the_frame",                        // same TV as a Cast target (used to show the dashboard)
   hf_start: "input_datetime.batteri_full_start",   // scheduled "keep battery full": start (date + time), hours, on/off - created by the card's setup button
   hf_hours: "input_number.batteri_full_timmar",
@@ -169,7 +176,12 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     this._update();
   }
 
-  _e(key) { return this._entities[key]; }
+  // Fallbacks: if the configured entity is unavailable (renamed by HA / integration needs re-login) use the alternative when it exists
+  _e(key) {
+    const id = this._entities[key], alt = ENTITY_ALT[key], S = this._hass && this._hass.states;
+    if (alt && S) { const s = S[id]; if ((!s || s.state === "unavailable" || s.state === "unknown") && S[alt]) return alt; }
+    return id;
+  }
   _st(key) {
     const id = this._e(key);
     if (!id || !this._hass || !this._hass.states[id]) return null;
