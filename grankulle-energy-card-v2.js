@@ -129,6 +129,7 @@ const DEFAULT_ENTITIES = {
   hf_start: "input_datetime.batteri_full_start",   // scheduled "keep battery full": start (date + time), hours, on/off - created by the card's setup button
   hf_hours: "input_number.batteri_full_timmar",
   hf_on: "input_boolean.batteri_full_aktiv",
+  hf_lead: "input_number.batteri_full_forladdning",   // hours of pre-charging BEFORE the start so the battery is 100 % when the period begins
   ess_min_soc_normal: "input_number.ess_minsta_soc_normal",   // value the minimum SoC returns to when "Ladda fullt" ends (also used by the automations)
   dess_mode_sw: "switch.dynamic_ess_operating_mode_tillstand",   // virtual Node-RED switch: on = Trade, off = Green
   vma_count: "sensor.vma_halland",
@@ -1253,9 +1254,9 @@ class GrankulleEnergyCardV2 extends HTMLElement {
   _hfInit() {
     if (this._hf) return;
     const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1);
-    this._hf = { date: this._hfFmtDate(d), time: this._hfFmtTime(d), hours: 6 };
+    this._hf = { date: this._hfFmtDate(d), time: this._hfFmtTime(d), hours: 6, lead: 3 };
     const ts = this._hfSched();
-    if (ts && ts.on) { const s = new Date(ts.start); this._hf = { date: this._hfFmtDate(s), time: this._hfFmtTime(s), hours: ts.hours }; }
+    if (ts) { this._hf.lead = ts.lead; if (ts.on) { const s = new Date(ts.start); this._hf.date = this._hfFmtDate(s); this._hf.time = this._hfFmtTime(s); this._hf.hours = ts.hours; } }
   }
   _hfRead() {
     this._hfInit();
@@ -1264,6 +1265,8 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     if (d && d.value) this._hf.date = d.value;
     if (t && t.value) this._hf.time = t.value;
     if (h && h.value !== "") { const v = parseFloat(h.value.replace(",", ".")); if (isFinite(v)) this._hf.hours = v; }
+    const l = r.getElementById("hf-lead");
+    if (l && l.value !== "") { const v = parseFloat(l.value.replace(",", ".")); if (isFinite(v)) this._hf.lead = v; }
   }
   _hfNow() { this._hfRead(); const d = new Date(); this._hf.date = this._hfFmtDate(d); this._hf.time = this._hfFmtTime(d); }
   _hfOk() { const S = this._hass && this._hass.states; return !!(S && S[this._e("hf_start")] && S[this._e("hf_hours")] && S[this._e("hf_on")]); }
@@ -1274,19 +1277,22 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     let ts = st.attributes && st.attributes.timestamp;
     if (ts == null) { const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/.exec(st.state || ""); if (m) ts = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() / 1000; }
     if (ts == null || !isFinite(ts)) return null;
-    return { start: ts * 1000, hours: isFinite(hrs) ? hrs : 0, on, end: ts * 1000 + (isFinite(hrs) ? hrs : 0) * 3600e3 };
+    const ls = S[this._e("hf_lead")], lead = ls ? parseFloat(ls.state) : 0, L = isFinite(lead) ? Math.max(0, lead) : 0;
+    return { start: ts * 1000, hours: isFinite(hrs) ? hrs : 0, on, lead: L, charge: ts * 1000 - L * 3600e3, end: ts * 1000 + (isFinite(hrs) ? hrs : 0) * 3600e3 };
   }
   _hfSave() {
     this._hfRead();
     const f = this._hf, m1 = /^(\d{4})-(\d\d)-(\d\d)$/.exec(f.date || ""), m2 = /^(\d\d):(\d\d)/.exec(f.time || "");
     if (!m1 || !m2 || !(f.hours > 0)) { this._toast("Välj datum, tid och antal timmar"); return; }
     if (f.hours > 168) { this._toast("Max 168 timmar (7 dygn)"); return; }
+    if (!(f.lead >= 0) || f.lead > 24) { this._toast("Förladdning: 0–24 timmar"); return; }
     const st = new Date(+m1[1], +m1[2] - 1, +m1[3], +m2[1], +m2[2]);
     if (st.getTime() + f.hours * 3600e3 <= Date.now()) { this._toast("Perioden har redan passerat"); return; }
     if (!this._hfOk()) { this._toast("Aktivera schemaläggningen först"); return; }
     const H = this._hass;
     H.callService("input_datetime", "set_datetime", { entity_id: this._e("hf_start"), datetime: f.date + " " + f.time + ":00" });
     H.callService("input_number", "set_value", { entity_id: this._e("hf_hours"), value: f.hours });
+    if (this._hass.states[this._e("hf_lead")]) H.callService("input_number", "set_value", { entity_id: this._e("hf_lead"), value: f.lead });
     H.callService("input_boolean", "turn_on", { entity_id: this._e("hf_on") });
     clearTimeout(this._hfRt); this._hfRt = setTimeout(() => this._renderDetail(), 1200);
   }
@@ -1305,20 +1311,25 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       if (!has("input_datetime.batteri_full_start")) await W({ type: "input_datetime/create", name: "Batteri full start", has_date: true, has_time: true, icon: "mdi:battery-clock" });
       if (!has("input_number.batteri_full_timmar")) await W({ type: "input_number/create", name: "Batteri full timmar", min: 0, max: 168, step: 0.5, mode: "box", unit_of_measurement: "h", icon: "mdi:timer-outline" });
       if (!has("input_boolean.batteri_full_aktiv")) await W({ type: "input_boolean/create", name: "Batteri full aktiv", icon: "mdi:battery-lock" });
-      const win = "{% set s = state_attr('input_datetime.batteri_full_start','timestamp') | float(0) %}{% set h = states('input_number.batteri_full_timmar') | float(0) %}{% set n = now().timestamp() %}";
+      if (!has("input_number.batteri_full_forladdning")) await W({ type: "input_number/create", name: "Batteri full forladdning", min: 0, max: 24, step: 0.5, mode: "box", unit_of_measurement: "h", initial: 3, icon: "mdi:battery-charging-high" });
+      const win = "{% set s = state_attr('input_datetime.batteri_full_start','timestamp') | float(0) %}{% set h = states('input_number.batteri_full_timmar') | float(0) %}{% set l = states('input_number.batteri_full_forladdning') | float(0) %}{% set n = now().timestamp() %}";
+      const inw = "is_state('input_boolean.batteri_full_aktiv','on') and h > 0 and s - l * 3600 <= n < s + h * 3600";
+      const MS = "number.kallare_gx_device_ess_minsta_soc_grans";
       const cfg = {
         alias: "Batteri: håll fulladdat under schemalagd period",
-        description: "Kortets flik Elavbrott: under den valda perioden (start + antal timmar) höjs ESS minsta SoC-gräns till 100 %. Efteråt återställs den till input_number.ess_minsta_soc_normal (om ingen SMHI/VMA-varning är aktiv) och schemat stängs av.",
+        description: "Kortets flik Elavbrott: batteriet laddas upp i förväg (förladdning) så det är 100 % när perioden börjar, och hålls sedan fullt under perioden (start + antal timmar) genom att ESS minsta SoC-gräns hålls på 100 %. Efteråt återställs den till input_number.ess_minsta_soc_normal (om ingen SMHI/VMA-varning är aktiv) och schemat stängs av. Om något annat sänker minsta SoC under perioden sätts den tillbaka till 100 %.",
         mode: "queued",
         triggers: [
-          { trigger: "template", id: "start", value_template: win + "{{ is_state('input_boolean.batteri_full_aktiv','on') and h > 0 and s <= n < s + h * 3600 }}" },
-          { trigger: "template", id: "end", value_template: win + "{{ not (is_state('input_boolean.batteri_full_aktiv','on') and h > 0 and s <= n < s + h * 3600) }}" },
+          { trigger: "template", id: "start", value_template: win + "{{ " + inw + " }}" },
+          { trigger: "template", id: "end", value_template: win + "{{ not (" + inw + ") }}" },
+          { trigger: "state", id: "guard", entity_id: MS },
         ],
         conditions: [],
         actions: [{ choose: [
-          { conditions: [{ condition: "trigger", id: "start" }], sequence: [{ action: "number.set_value", target: { entity_id: "number.kallare_gx_device_ess_minsta_soc_grans" }, data: { value: 100 } }] },
+          { conditions: [{ condition: "trigger", id: "start" }], sequence: [{ action: "number.set_value", target: { entity_id: MS }, data: { value: 100 } }] },
+          { conditions: [{ condition: "trigger", id: "guard" }, { condition: "template", value_template: win + "{{ (" + inw + ") and states('" + MS + "') | float(0) < 100 }}" }], sequence: [{ action: "number.set_value", target: { entity_id: MS }, data: { value: 100 } }] },
           { conditions: [{ condition: "trigger", id: "end" }], sequence: [
-            { if: [{ condition: "template", value_template: "{{ states('sensor.smhi_allvarlig_varning_halland')|int(0) == 0 and states('sensor.vma_halland')|int(0) == 0 }}" }], then: [{ action: "number.set_value", target: { entity_id: "number.kallare_gx_device_ess_minsta_soc_grans" }, data: { value: "{{ states('input_number.ess_minsta_soc_normal') | float(15) }}" } }] },
+            { if: [{ condition: "template", value_template: "{{ states('sensor.smhi_allvarlig_varning_halland')|int(0) == 0 and states('sensor.vma_halland')|int(0) == 0 }}" }], then: [{ action: "number.set_value", target: { entity_id: MS }, data: { value: "{{ states('input_number.ess_minsta_soc_normal') | float(15) }}" } }] },
             { if: [{ condition: "template", value_template: "{{ now().timestamp() >= state_attr('input_datetime.batteri_full_start','timestamp') | float(0) + states('input_number.batteri_full_timmar') | float(0) * 3600 }}" }], then: [{ action: "input_boolean.turn_off", target: { entity_id: "input_boolean.batteri_full_aktiv" } }] },
           ] },
         ] }],
@@ -1343,16 +1354,20 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     }
     const S = this._hfSched(), now = Date.now();
     let st = "", cls = "";
+    const needUp = !this._hass.states[this._e("hf_lead")];
     if (S && S.on && S.hours > 0) {
-      if (now < S.start) { st = "Planerat: " + dd(S.start) + " till " + dd(S.end) + " (" + this._hrs(S.hours) + "). Börjar om " + this._hrs((S.start - now) / 3600e3) + "."; cls = "plan"; }
+      const chg = S.lead > 0 ? S.charge : S.start;
+      if (now < chg) { st = "Planerat: laddning startar " + dd(chg) + (S.lead > 0 ? " (" + this._hrs(S.lead) + " före start)" : "") + ", fullt vid " + dd(S.start) + ", hålls till " + dd(S.end) + " (" + this._hrs(S.hours) + "). Börjar om " + this._hrs((chg - now) / 3600e3) + "."; cls = "plan"; }
+      else if (now < S.start) { st = "Laddar upp: " + (soc != null ? "batteriet är " + this._n(soc, 0) + " %, " : "") + "ska vara 100 % vid " + dd(S.start) + " (" + this._hrs((S.start - now) / 3600e3) + " kvar). Hålls fullt till " + dd(S.end) + "."; cls = "act"; }
       else if (now < S.end) { st = "Pågår: batteriet hålls fullt till " + dd(S.end) + " (" + this._hrs((S.end - now) / 3600e3) + " kvar)."; cls = "act"; }
       else { st = "Perioden är slut, återställer…"; }
     } else st = "Inget schema är aktivt.";
     h += '<div class="hf-st ' + cls + '">' + st + (ms != null ? ' <span class="hf-sub">Victron minsta SoC nu: ' + this._n(ms, 0) + " %" + (soc != null ? " · batteri " + this._n(soc, 0) + " %" : "") + "</span>" : "") + "</div>";
-    h += '<div class="hf-form"><label>Startdag<input type="date" id="hf-date" class="hf-in" value="' + f.date + '"></label><label>Starttid<input type="time" id="hf-time" class="hf-in" value="' + f.time + '"></label><label>Antal timmar<input type="number" id="hf-hours" class="hf-in" min="0.5" max="168" step="0.5" inputmode="decimal" value="' + f.hours + '"></label></div>';
+    if (needUp) h += '<div class="hf-st warn" style="margin-top:0">Schemaläggningen behöver uppdateras för förladdning. <button class="fr-b on" data-action="hf-setup"' + (this._hfBusy ? " disabled" : "") + '>⚙️ Uppdatera</button>' + (this._hfMsg ? " " + this._hfMsg : "") + "</div>";
+    h += '<div class="hf-form"><label>Fullt från (dag)<input type="date" id="hf-date" class="hf-in" value="' + f.date + '"></label><label>Starttid<input type="time" id="hf-time" class="hf-in" value="' + f.time + '"></label><label>Antal timmar<input type="number" id="hf-hours" class="hf-in" min="0.5" max="168" step="0.5" inputmode="decimal" value="' + f.hours + '"></label><label>Ladda i förväg (tim)<input type="number" id="hf-lead" class="hf-in" min="0" max="24" step="0.5" inputmode="decimal" value="' + f.lead + '"></label></div>';
     h += '<div class="fr-row hf-pre">' + [1, 3, 6, 12, 24, 48, 72].map((x) => '<button class="fr-b' + (Math.abs(f.hours - x) < 0.01 ? " on" : "") + '" data-action="hf-hours" data-h="' + x + '">' + x + " tim</button>").join("") + "</div>";
     h += '<div class="fr-row" style="margin-top:8px"><button class="fr-b on" data-action="hf-save">💾 Spara schema</button><button class="fr-b" data-action="hf-now">▶ Börja nu</button>' + (S && S.on ? '<button class="fr-b warn" data-action="hf-cancel">✖ Avbryt schemat</button>' : "") + "</div>";
-    h += '<div class="d-note" style="margin-top:8px;line-height:1.5">Under perioden sätts Victrons minsta SoC till 100 %: batteriet laddas upp och lämnas fullt. Vid elavbrott används det som reserv, och efteråt återställs det normala värdet. Att fylla batteriet kan betyda inköp från nätet, så starta gärna några timmar före perioden du vill ha fullt. ' + (soc != null ? "Nu " + this._n(soc, 0) + " % (ca " + this._n(Math.max(0, 100 - soc) / 100 * cap, 1) + " kWh till fullt)." : "") + "</div>";
+    h += '<div class="d-note" style="margin-top:8px;line-height:1.5">Batteriet ska vara 100 % när perioden börjar: Victrons minsta SoC sätts till 100 % redan Ladda i förväg-tiden före starten (3 tim räcker oftast från tomt, ställ in mer om du vill ha marginal) och hålls på 100 % hela perioden. Vid elavbrott används batteriet som reserv, och efteråt återställs det normala värdet. Att fylla batteriet kan betyda inköp från nätet. ' + (soc != null ? "Nu " + this._n(soc, 0) + " % (ca " + this._n(Math.max(0, 100 - soc) / 100 * cap, 1) + " kWh till fullt)." : "") + "</div>";
     return h + "</div>";
   }
   _durTxt(ms) {
