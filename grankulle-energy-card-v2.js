@@ -97,6 +97,7 @@ const DEFAULT_ENTITIES = {
   weather_pressure: "sensor.st_00150138_lufttryck",
   weather_humidity: "sensor.st_00150138_luftfuktighet",
   weather_uv: "sensor.st_00150138_uv_index",
+  aurora: "sensor.aurora_visibility_synlighet",
   weather_rain_today: "sensor.st_00150138_nederbord",
 
   coop_temp: "sensor.st_00133621_temperatur",
@@ -353,6 +354,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
           <div class="row small"><span>💧 Luftfuktighet</span><b id="v-sens-hum">– %</b></div>
           <div class="row small"><span>🌀 Lufttryck</span><b id="v-sens-press">– hPa</b></div>
           <div class="row small"><span>☀️ UV-index</span><b id="v-sens-uv">–</b></div>
+          <div class="row small"><span>🌌 Norrsken</span><b id="v-sens-aur">–</b></div>
           <div class="row small"><span>🐔 Hönshus</span><b id="v-sens-coop">– °C</b></div>
         </div>
 
@@ -2561,6 +2563,8 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     if (wxTemp !== null) { this._set("w-temp", wxTemp.toFixed(1) + " °C"); this._set("v-sens-temp", wxTemp.toFixed(1) + " °C"); }
     if (wxHum !== null) { this._set("w-hum", Math.round(wxHum) + " %"); this._set("v-sens-hum", Math.round(wxHum) + " %"); }
     if (wxUv !== null) this._set("v-sens-uv", wxUv.toFixed(1));
+    const aur = this._num("aurora");
+    this._set("v-sens-aur", aur === null ? "–" : Math.round(aur) + " %");
     if (wxRain !== null) this._set("w-rain", wxRain.toFixed(1) + " mm");
 
     const coopTemp = this._num("coop_temp");
