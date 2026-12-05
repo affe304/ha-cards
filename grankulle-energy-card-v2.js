@@ -98,6 +98,7 @@ const DEFAULT_ENTITIES = {
   weather_humidity: "sensor.st_00150138_luftfuktighet",
   weather_uv: "sensor.st_00150138_uv_index",
   aurora: "sensor.aurora_visibility_synlighet",
+  sun: "sun.sun",                                      // sun elevation drives the day / dusk / night photo blend
   weather_rain_today: "sensor.st_00150138_nederbord",
 
   coop_temp: "sensor.st_00133621_temperatur",
@@ -160,6 +161,8 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       throw new Error("Ange 'background_image: <url>' i konfigurationen — se README.");
     }
     this._config = config;
+    this._wide = config.layout === "wide";
+    this._aspect = config.aspect_ratio || (this._wide ? "1672 / 941" : "");
     this._entities = { ...DEFAULT_ENTITIES, ...(config.entities || {}) };
     this._lat = config.latitude || 59.4630143;
     this._lon = config.longitude || 17.8858662;
@@ -219,7 +222,9 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
-      <div class="photo-card" style="background-image:url('${this._config.background_image}')">
+      <div class="photo-card${this._wide ? " wide" : ""}" id="photo-card" style="background-image:url('${this._config.background_image}')${this._aspect ? ";aspect-ratio:" + this._aspect : ""}">
+        ${this._config.background_day ? `<div class="bg-layer" id="bg-day" style="background-image:url('${this._config.background_day}')"></div>` : ""}
+        ${this._config.background_night ? `<div class="bg-layer" id="bg-night" style="background-image:url('${this._config.background_night}')"></div>` : ""}
 
         <div class="topbar">
           <div class="brand">
@@ -2437,7 +2442,21 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     this._set("al-other", gridLost && others.length ? "Övriga larm: " + others.join(", ") : (!gridLost && others.length > 1 ? "Övriga larm: " + others.slice(1).join(", ") : ""));
   }
 
+  // Day / dusk / night: the supplied photo is the "dusk" look; the day and night variants fade in with the sun elevation.
+  // Winter noon sun is only ~7-8° high here, so the day photo is fully shown from 8° elevation; night is fully shown below -12°.
+  _updateLight() {
+    const sun = this._st("sun");
+    const e = sun ? parseFloat(sun.attributes && sun.attributes.elevation) : NaN;
+    const sm = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const day = Number.isFinite(e) ? sm(e, 0, 8) : 0;
+    const night = Number.isFinite(e) ? sm(-e, 6, 12) : 0;
+    const d = this.shadowRoot.getElementById("bg-day"), n = this.shadowRoot.getElementById("bg-night");
+    if (d) d.style.opacity = day.toFixed(3);
+    if (n) n.style.opacity = night.toFixed(3);
+  }
+
   _update() {
+    this._updateLight();
     const hass = this._hass;
     if (!hass) return;
     try { this._updateAlarm(); } catch (e) { console.warn("grankulle: alarm failed", e); }
@@ -2695,6 +2714,11 @@ const STYLE = `
   .compass { width: 2.6vw; height: 2.6vw; }
   #windArrow { transition: transform 0.6s ease; transform-origin: 50px 50px; }
 
+  .bg-layer { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: 0; transition: opacity 4s ease; pointer-events: none; }
+  /* wide (16:9 photo) layout: tag positions matched to the photo */
+  .photo-card.wide #tag-v60 { left: 24% !important; top: 66% !important; }
+  .photo-card.wide #lamp-v60 { left: 20% !important; top: 57% !important; }
+  .photo-card.wide #lamp-leaf { left: 6% !important; top: 40% !important; }
   .c-sens { cursor: pointer; }
   .c-sens .srow { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-size: max(10px, 0.68vw); opacity: 0.92; }
 
