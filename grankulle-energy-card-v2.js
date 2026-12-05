@@ -101,6 +101,7 @@ const DEFAULT_ENTITIES = {
   weather_rain_today: "sensor.st_00150138_nederbord",
 
   coop_temp: "sensor.st_00133621_temperatur",
+  coop_hum: "sensor.st_00133621_luftfuktighet",
   coop_batt_v: "sensor.st_00133621_batteriets_spanning",   // Tempest battery voltage; a notice shows under the coop temperature when it is below 2.35 V
   greenhouse_temp: null,
   greenhouse_humidity: null,
@@ -348,15 +349,6 @@ class GrankulleEnergyCardV2 extends HTMLElement {
         </div>
         </div>
 
-        <div class="panel sensors" data-action="detail-open" data-tab="vader" title="Visa väderhistorik">
-          <div class="panel-title">Sensorer</div>
-          <div class="row small"><span>🌡️ Ute temp</span><b id="v-sens-temp">– °C</b></div>
-          <div class="row small"><span>💧 Luftfuktighet</span><b id="v-sens-hum">– %</b></div>
-          <div class="row small"><span>🌀 Lufttryck</span><b id="v-sens-press">– hPa</b></div>
-          <div class="row small"><span>☀️ UV-index</span><b id="v-sens-uv">–</b></div>
-          <div class="row small"><span>🌌 Norrsken</span><b id="v-sens-aur">–</b></div>
-          <div class="row small"><span>🐔 Hönshus</span><b id="v-sens-coop">– °C</b></div>
-        </div>
 
         <div class="controls" id="controls">
           <div class="controls-head" data-action="toggle-controls"><span>🎛️ Styrning</span><button class="cbtn close" aria-label="Fäll ihop/ut">▾</button></div>
@@ -376,17 +368,14 @@ class GrankulleEnergyCardV2 extends HTMLElement {
                 <button class="cbtn" data-action="mode-zaptec" data-mode="ladda_direkt">Ladda direkt</button>
               </div>
             </section>
-            <section>
-              <h4>EV 1-fas · Shelly-plugg</h4>
-              <div class="cstat" id="c-1fas-status">–</div>
-              <div class="crow"><button class="cbtn" id="c-shelly2" data-action="toggle-shelly2">–</button></div>
-              <div class="clabel">Läge</div>
-              <div class="crow" id="c-1fas-modes">
-                <button class="cbtn" data-action="mode-1fas" data-mode="endast_sol">Endast sol</button>
-                <button class="cbtn" data-action="mode-1fas" data-mode="sol_plus_lite">Sol + lite</button>
-                <button class="cbtn" data-action="mode-1fas" data-mode="billig_el">Billig el</button>
-                <button class="cbtn" data-action="mode-1fas" data-mode="ladda_direkt">Ladda direkt</button>
-              </div>
+            <section class="c-sens" data-action="detail-open" data-tab="vader" title="Visa väderhistorik">
+              <h4>Sensorer</h4>
+              <div class="srow"><span>🌡️ Ute temp</span><b id="v-sens-temp">– °C</b></div>
+              <div class="srow"><span>💧 Luftfuktighet</span><b id="v-sens-hum">– %</b></div>
+              <div class="srow"><span>🌀 Lufttryck</span><b id="v-sens-press">– hPa</b></div>
+              <div class="srow"><span>☀️ UV-index</span><b id="v-sens-uv">–</b></div>
+              <div class="srow"><span>🌌 Norrsken</span><b id="v-sens-aur">–</b></div>
+              <div class="srow"><span>🐔 Hönshus</span><b id="v-sens-coop">– °C</b></div>
             </section>
             <section id="c-v60-sec" style="display:none">
               <div class="v60-head"><svg class="ctl-car" viewBox="0 0 64 28" aria-hidden="true"><path d="M3 20 V15.5 Q3 13.3 5.4 12.8 L15 11 L20 5.6 Q21 4.5 22.8 4.5 H46 Q47.8 4.5 49 5.8 L53 11 L58.6 12.2 Q61 12.8 61 15.4 V20 Z" fill="#e0262e"/><path d="M21.4 6.2 H45.6 L50 11 H17 Z" fill="#cfe9f7" opacity="0.9"/><path d="M33 6.2 V11" stroke="#e0262e" stroke-width="1.6"/><path d="M4 17 H60" stroke="#a81a21" stroke-width="1"/><circle cx="17" cy="20.5" r="5.2" fill="#1c1c1c"/><circle cx="17" cy="20.5" r="2.1" fill="#b9bcc0"/><circle cx="47" cy="20.5" r="5.2" fill="#1c1c1c"/><circle cx="47" cy="20.5" r="2.1" fill="#b9bcc0"/><rect x="57.5" y="13.6" width="3.4" height="2.2" rx="0.8" fill="#ffe9a6"/></svg><div><h4>V60 · Förvärm</h4>
@@ -2568,8 +2557,10 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     if (wxRain !== null) this._set("w-rain", wxRain.toFixed(1) + " mm");
 
     const coopTemp = this._num("coop_temp");
-    this._set("tag-v-coop", coopTemp === null ? "–" : coopTemp.toFixed(1) + " °C");
-    this._set("v-sens-coop", coopTemp === null ? "–" : coopTemp.toFixed(1) + " °C");
+    const coopHum = this._num("coop_hum");
+    const coopTxt = coopTemp === null ? "–" : coopTemp.toFixed(1) + " °C" + (coopHum !== null ? " · " + Math.round(coopHum) + " %" : "");
+    this._set("tag-v-coop", coopTxt);
+    this._set("v-sens-coop", coopTxt);
     const cbv = this._num("coop_batt_v");
     this._set("tag-s-coop", cbv !== null && cbv < 2.35 ? "⚠ Lågt batteri " + cbv.toFixed(2) + " V" : "");
 
@@ -2704,7 +2695,8 @@ const STYLE = `
   .compass { width: 2.6vw; height: 2.6vw; }
   #windArrow { transition: transform 0.6s ease; transform-origin: 50px 50px; }
 
-  .sensors { right: 2%; bottom: 2.5%; }
+  .c-sens { cursor: pointer; }
+  .c-sens .srow { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-size: max(10px, 0.68vw); opacity: 0.92; }
 
   .tag {
     position: absolute;
