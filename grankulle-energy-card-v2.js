@@ -2719,6 +2719,9 @@ const STYLE = `
   .photo-card.wide #tag-v60 { left: 24% !important; top: 66% !important; }
   .photo-card.wide #lamp-v60 { left: 20% !important; top: 57% !important; }
   .photo-card.wide #lamp-leaf { left: 6% !important; top: 40% !important; }
+  .photo-card.wide #tag-grid { left: 61% !important; top: 43% !important; }
+  .photo-card.wide #tag-hose { left: 74% !important; top: 79% !important; }
+  .photo-card.wide #tag-coop { left: 86% !important; top: 76% !important; }
   .c-sens { cursor: pointer; }
   .c-sens .srow { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-size: max(10px, 0.68vw); opacity: 0.92; }
 
