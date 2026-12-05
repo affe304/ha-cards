@@ -400,10 +400,6 @@ class GrankulleEnergyCardV2 extends HTMLElement {
                 <button class="cbtn" data-action="valve" data-minutes="120">2 tim</button>
               </div>
             </section>
-            <section>
-              <h4>Shelly 1</h4>
-              <div class="crow"><button class="cbtn" id="c-shelly1" data-action="toggle-shelly1">–</button></div>
-            </section>
             <section id="c-frame-sec">
               <h4>The Frame</h4>
               <div class="cstat" id="c-frame-status">–</div>
