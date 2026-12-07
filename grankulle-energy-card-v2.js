@@ -414,6 +414,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
             <section>
               <h4>Husbatteri</h4>
               <div class="crow"><button class="cbtn" id="c-battfull" data-action="batt-full">–</button></div>
+              <div class="crow"><button class="cbtn" id="c-battnormal" data-action="batt-normal" style="display:none" title="Släpp minsta SoC till normalt värde och avbryt ett ev. schema">⏹ Stäng av ladda fullt</button></div>
               <div class="clabel" title="Dynamic ESS operating mode">Dynamic ESS</div>
               <div class="crow" id="c-dess">
                 <button class="cbtn" data-action="dess-mode" data-mode="trade">Trade</button>
@@ -457,6 +458,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       else if (a === "v60-heat-on") this._v60Heat(true);
       else if (a === "v60-heat-off") this._v60Heat(false);
       else if (a === "batt-full") this._battFull();
+      else if (a === "batt-normal") this._battNormal();
       else if (a === "frame") this._frame(t.dataset.do);
       else if (a === "hf-hours") { this._hfRead(); this._hf.hours = parseFloat(t.dataset.h); this._renderDetail(); }
       else if (a === "hf-now") { this._hfNow(); this._renderDetail(); }
@@ -2037,12 +2039,28 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     this._toast(target >= 99 ? "Skickat: håll fulladdat (Victron bekräftar inom ~1 min)" : "Skickat: normal minsta SoC (Victron bekräftar inom ~1 min)");
     this._updBattFull();
   }
+  // Dedicated "off": back to the normal minimum SoC and cancel a running schedule (otherwise its guard would put 100 % back)
+  _battNormal() {
+    const id = this._e("ess_min_soc");
+    if (!id || !this._hass) return;
+    const hv = this._num("ess_min_soc_normal");
+    let target = hv !== null ? hv : 29;
+    try { const p = parseFloat(localStorage.getItem("grankulle_prev_minsoc")); if (hv === null && p) target = p; } catch (e) {}
+    const hf = this._e("hf_on"), S = this._hass.states;
+    if (hf && S[hf] && S[hf].state === "on") this._hass.callService("input_boolean", "turn_off", { entity_id: hf });
+    this._bfPend = { target, until: Date.now() + 120e3 };
+    this._hass.callService("number", "set_value", { entity_id: id, value: target });
+    this._toast("Stänger av ladda fullt (Victron bekräftar inom ~1 min)");
+    this._updBattFull();
+  }
   _updBattFull() {
     const lim = this._num("ess_min_soc"), bf = this.shadowRoot.getElementById("c-battfull");
     if (!bf) return;
+    const bn = this.shadowRoot.getElementById("c-battnormal");
     let pend = this._bfPend && Date.now() < this._bfPend.until ? this._bfPend : null;
     if (pend && lim !== null && (pend.target >= 99) === (lim >= 99)) { this._bfPend = null; pend = null; }
     const full = lim !== null && lim >= 99;
+    if (bn) bn.style.display = (pend ? pend.target >= 99 : full) ? "" : "none";
     if (pend) {
       bf.textContent = (pend.target >= 99 ? "⏳ Skickar: håll fulladdat…" : "⏳ Skickar: släpper till normal…") + " (Victron bekräftar inom ~1 min)";
       bf.title = "Väntar på att Victron bekräftar minsta SoC " + Math.round(pend.target) + " %";
