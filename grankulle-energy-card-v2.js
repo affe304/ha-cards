@@ -2021,7 +2021,9 @@ class GrankulleEnergyCardV2 extends HTMLElement {
   _battFull() {
     const id = this._e("ess_min_soc");
     if (!id || !this._hass) return;
-    const cur = this._num("ess_min_soc"), helper = this._e("ess_min_soc_normal"), hv = this._num("ess_min_soc_normal");
+    // Victron confirms writes only after ~1 min (Cerbo poll), so a second press must toggle relative to the pending target, not the stale entity state
+    const pend = this._bfPend && Date.now() < this._bfPend.until ? this._bfPend.target : null;
+    const cur = pend !== null ? pend : this._num("ess_min_soc"), helper = this._e("ess_min_soc_normal"), hv = this._num("ess_min_soc_normal");
     let target = 100;
     if (cur !== null && cur >= 99) {
       target = hv !== null ? hv : 29;
@@ -2030,7 +2032,25 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       if (helper && this._hass.states[helper]) this._hass.callService("input_number", "set_value", { entity_id: helper, value: cur });
       try { localStorage.setItem("grankulle_prev_minsoc", String(cur)); } catch (e) {}
     }
+    this._bfPend = { target, until: Date.now() + 120e3 };
     this._hass.callService("number", "set_value", { entity_id: id, value: target });
+    this._toast(target >= 99 ? "Skickat: håll fulladdat (Victron bekräftar inom ~1 min)" : "Skickat: normal minsta SoC (Victron bekräftar inom ~1 min)");
+    this._updBattFull();
+  }
+  _updBattFull() {
+    const lim = this._num("ess_min_soc"), bf = this.shadowRoot.getElementById("c-battfull");
+    if (!bf) return;
+    let pend = this._bfPend && Date.now() < this._bfPend.until ? this._bfPend : null;
+    if (pend && lim !== null && (pend.target >= 99) === (lim >= 99)) { this._bfPend = null; pend = null; }
+    const full = lim !== null && lim >= 99;
+    if (pend) {
+      bf.textContent = (pend.target >= 99 ? "⏳ Skickar: håll fulladdat…" : "⏳ Skickar: släpper till normal…") + " (Victron bekräftar inom ~1 min)";
+      bf.title = "Väntar på att Victron bekräftar minsta SoC " + Math.round(pend.target) + " %";
+      bf.classList.toggle("active", pend.target >= 99);
+    } else {
+      bf.textContent = lim === null ? "ej tillgänglig" : full ? "Håller fulladdat · släpper när fullt (tryck för normal)" : "Ladda fullt";
+      bf.title = lim === null ? "" : "ESS minsta SoC-gräns: " + Math.round(lim) + " %"; bf.classList.toggle("active", full);
+    }
   }
   // Samsung The Frame: turn_off on a Frame = Art mode, a held power key = fully off; the dashboard is cast with Home Assistant's Cast "show view"
   _frame(what) {
@@ -2217,11 +2237,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     const m1 = this._st("ev_1fas_mode");
     this._markActive("c-1fas-modes", "mode", m1 ? m1.state : "");
 
-    const lim = this._num("ess_min_soc");
-    const full = lim !== null && lim >= 99, bsoc = this._num("battery_soc");
-    const bf = this.shadowRoot.getElementById("c-battfull");
-    if (bf) { bf.textContent = lim === null ? "ej tillgänglig" : full ? "Håller fulladdat · släpper när fullt (tryck för normal)" : "Ladda fullt";
-      bf.title = lim === null ? "" : "ESS minsta SoC-gräns: " + Math.round(lim) + " %"; bf.classList.toggle("active", full); }
+    this._updBattFull();
 
     const fp = this._st("frame_player"), fsec = this.shadowRoot.getElementById("c-frame-sec");
     if (fsec) { fsec.style.display = fp ? "" : "none"; this._set("c-frame-status", fp ? (fp.state === "on" ? "Ansluten (på / Art mode)" : fp.state === "off" ? "Avstängd" : "ej tillgänglig") : "–"); }
