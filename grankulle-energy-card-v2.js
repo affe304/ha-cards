@@ -755,7 +755,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     if (c[range] && now - c[range].at < 60000) { this._dData = c[range].d; this._renderDetail(); return; }
     try {
       const span = range === "24h" ? 24 * 3600e3 : 7 * 24 * 3600e3, per = range === "24h" ? "5minute" : "hour";
-      const keys = ["fronius_power", "house_power_l1", "house_power_l2", "house_power_l3", "grid_power_l1", "grid_power_l2", "grid_power_l3", "battery_power", "battery_soc", "zaptec_power", "tibber_price", "dc_charge_energy", "dc_discharge_energy", "mp_dc_p", "mp_in_p1", "mp_in_p2", "mp_in_p3", "mp_out_p1", "mp_out_p2", "mp_out_p3", "weather_temp", "coop_temp", "weather_wind", "weather_gust", "weather_wind_dir", "weather_pressure"];
+      const keys = ["fronius_power", "house_power_l1", "house_power_l2", "house_power_l3", "grid_power_l1", "grid_power_l2", "grid_power_l3", "battery_power", "battery_soc", "zaptec_power", "tibber_price", "dc_charge_energy", "dc_discharge_energy", "mp_dc_p", "mp_in_p1", "mp_in_p2", "mp_in_p3", "mp_out_p1", "mp_out_p2", "mp_out_p3", "weather_temp", "coop_temp", "weather_humidity", "coop_hum", "weather_wind", "weather_gust", "weather_wind_dir", "weather_pressure"];
       const ids = keys.map((k) => this._e(k)).filter(Boolean);
       const st = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: new Date(now - span).toISOString(), end_time: new Date(now).toISOString(), statistic_ids: ids, period: per, types: ["mean", "change", "max"] });
       const wu = this._st("weather_wind"), wunit = wu && wu.attributes ? String(wu.attributes.unit_of_measurement || "") : "";
@@ -780,7 +780,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
         mpin: sum(["mp_in_p1", "mp_in_p2", "mp_in_p3"], 0.001), mpout: sum(["mp_out_p1", "mp_out_p2", "mp_out_p3"], 0.001),
         mpo1: rows("mp_out_p1", 0.001).filter((r) => r.v != null), mpo2: rows("mp_out_p2", 0.001).filter((r) => r.v != null), mpo3: rows("mp_out_p3", 0.001).filter((r) => r.v != null),
         mpdc: rows("mp_dc_p", 0.001).filter((r) => r.v != null),
-        wtemp: rows("weather_temp").filter((r) => r.v != null), wcoop: rows("coop_temp").filter((r) => r.v != null),
+        wtemp: rows("weather_temp").filter((r) => r.v != null), wcoop: rows("coop_temp").filter((r) => r.v != null), whum: rows("weather_humidity").filter((r) => r.v != null), chum: rows("coop_hum").filter((r) => r.v != null),
         wwind: rows("weather_wind", windF).filter((r) => r.v != null), wgust: rows("weather_gust", windF).filter((r) => r.v != null),
         wgustMax: rows("weather_gust", windF, "max").filter((r) => r.v != null),
         wdir: rows("weather_wind_dir").filter((r) => r.v != null), wpres: rows("weather_pressure").filter((r) => r.v != null),
@@ -825,10 +825,10 @@ class GrankulleEnergyCardV2 extends HTMLElement {
   }
   // series: [{name, color, pts:[{t,v}], area, step, split:[posColor,negColor], dash}], o: {unit, d, min, max, t0, t1, h}
   _dChart(title, series, o = {}) {
-    const W = 860, H = o.h || 220, L = 46, R = 12, T = 10, B = 24;
+    const W = 860, H = o.h || 220, L = 46, R = o.y2 ? 40 : 12, T = 10, B = 24;
     const span = this._dData && this._dData.span ? this._dData.span : 24 * 3600e3;
     const t1 = o.t1 || Date.now(), t0 = o.t0 || t1 - span;
-    const pts = [].concat.apply([], series.map((s) => s.pts.filter((p) => p.v != null && p.t >= t0 && p.t <= t1)));
+    const pts = [].concat.apply([], series.filter((s) => !s.y2).map((s) => s.pts.filter((p) => p.v != null && p.t >= t0 && p.t <= t1)));
     if (!pts.length) return '<div class="d-chart-wrap"><div class="d-ct">' + title + '</div><div class="d-empty">Ingen data för perioden</div></div>';
     let lo = o.min != null ? o.min : Math.min(0, Math.min.apply(null, pts.map((p) => p.v)));
     let hi = o.max != null ? o.max : Math.max.apply(null, pts.map((p) => p.v));
@@ -836,9 +836,12 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     if (o.max == null) hi += (hi - lo) * 0.08;
     const X = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R), Y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
     const y0 = Y(Math.min(Math.max(0, lo), hi));
+    const lo2 = o.y2 && o.y2.min != null ? o.y2.min : 0, hi2 = o.y2 && o.y2.max != null ? o.y2.max : 100;
+    const Y2 = (v) => T + ((hi2 - v) / (hi2 - lo2)) * (H - T - B);
     const id = "dc" + (this._dN = (this._dN || 0) + 1);
     let g = "";
     this._niceTicks(lo, hi).forEach((v) => { g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '" class="d-grid"/><text x="' + (L - 6) + '" y="' + (Y(v) + 3).toFixed(1) + '" class="d-ax" text-anchor="end">' + (o.axfmt ? o.axfmt(v) : (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1).replace(/\.0$/, ""))) + "</text>"; });
+    if (o.y2) [lo2, lo2 + (hi2 - lo2) / 4, lo2 + (hi2 - lo2) / 2, lo2 + 3 * (hi2 - lo2) / 4, hi2].forEach((v) => { g += '<text x="' + (W - R + 5) + '" y="' + (Y2(v) + 3).toFixed(1) + '" class="d-ax" fill="' + (o.y2.color || "#6ec3ff") + '" text-anchor="start">' + Math.round(v) + (o.y2.unit || "") + "</text>"; });
     const span2 = t1 - t0, stepH = o.stepH || (span2 <= 30 * 3600e3 ? 3 : span2 <= 60 * 3600e3 ? 6 : 24);
     const dd = new Date(t0); dd.setMinutes(0, 0, 0);
     while (dd.getTime() < t0 || dd.getHours() % stepH !== 0) dd.setHours(dd.getHours() + 1);
@@ -853,7 +856,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       const a = s.pts.filter((p) => p.v != null && p.t >= t0 && p.t <= t1);
       if (!a.length) return;
       let dpath = "";
-      a.forEach((p, j) => { const x = X(p.t).toFixed(1), y = Y(p.v).toFixed(1); dpath += j === 0 ? "M" + x + " " + y : s.step ? "H" + x + "V" + y : "L" + x + " " + y; });
+      a.forEach((p, j) => { const x = X(p.t).toFixed(1), y = (s.y2 ? Y2 : Y)(p.v).toFixed(1); dpath += j === 0 ? "M" + x + " " + y : s.step ? "H" + x + "V" + y : "L" + x + " " + y; });
       const area = dpath + (s.step ? "H" + X(a[a.length - 1].t + 3600e3).toFixed(1) : "") + "L" + X(a[a.length - 1].t).toFixed(1) + " " + y0.toFixed(1) + "L" + X(a[0].t).toFixed(1) + " " + y0.toFixed(1) + "Z";
       if (s.split) {
         defs += '<clipPath id="' + id + "p" + i + '"><rect x="0" y="0" width="' + W + '" height="' + y0.toFixed(1) + '"/></clipPath><clipPath id="' + id + "n" + i + '"><rect x="0" y="' + y0.toFixed(1) + '" width="' + W + '" height="' + H + '"/></clipPath>';
@@ -884,7 +887,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
         c.series.forEach((s) => {
           let best = null;
           s.pts.forEach((p) => { if (p.v != null && (!best || Math.abs(p.t - t) < Math.abs(best.t - t))) best = p; });
-          if (best && Math.abs(best.t - t) < (c.t1 - c.t0) / 20) lines.push((s.name ? s.name + ": " : "") + (c.o.d != null ? best.v.toFixed(c.o.d) : best.v.toFixed(2)) + " " + (c.o.unit || ""));
+          if (best && Math.abs(best.t - t) < (c.t1 - c.t0) / 20) lines.push((s.name ? s.name + ": " : "") + (s.d != null ? best.v.toFixed(s.d) : c.o.d != null ? best.v.toFixed(c.o.d) : best.v.toFixed(2)) + " " + (s.unit || c.o.unit || ""));
         });
         guide.setAttribute("x1", vx); guide.setAttribute("x2", vx); guide.style.display = "";
         tip.innerHTML = "<b>" + this._dayHm(t) + "</b><br>" + (lines.join("<br>") || "–");
@@ -1772,7 +1775,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       ],
       charts: [
         this._dChart("Vind (m/s)", [{ name: "Medelvind", color: "#5ab0ff", pts: d.wwind, area: true }, { name: "Byvind (max)", color: "#ff9f43", pts: d.wgustMax && d.wgustMax.length ? d.wgustMax : d.wgust }], { unit: "m/s", d: 1 }),
-        this._dChart("Temperatur (°C)", [{ name: "Väderstation", color: "#ff7a59", pts: d.wtemp }].concat(d.wcoop.length ? [{ name: "Hönshus", color: "#3ddc84", pts: d.wcoop }] : []), { unit: "°C", d: 1, min: d.wtemp.length ? Math.floor(Math.min.apply(null, d.wtemp.concat(d.wcoop).map((r) => r.v)) - 1) : undefined, max: d.wtemp.length ? Math.ceil(Math.max.apply(null, d.wtemp.concat(d.wcoop).map((r) => r.v)) + 1) : undefined }),
+        this._dChart("Temperatur (°C) och luftfuktighet (%)", [{ name: "Väderstation", color: "#ff7a59", pts: d.wtemp }].concat(d.wcoop.length ? [{ name: "Hönshus", color: "#3ddc84", pts: d.wcoop }] : []).concat(d.whum && d.whum.length ? [{ name: "Fukt ute", color: "#6ec3ff", pts: d.whum, y2: true, dash: true, unit: "%", d: 0 }] : []).concat(d.chum && d.chum.length ? [{ name: "Fukt hönshus", color: "#b9f3a6", pts: d.chum, y2: true, dash: true, unit: "%", d: 0 }] : []), { unit: "°C", d: 1, y2: (d.whum && d.whum.length) || (d.chum && d.chum.length) ? { min: 0, max: 100, unit: "%", color: "#6ec3ff" } : undefined, min: d.wtemp.length ? Math.floor(Math.min.apply(null, d.wtemp.concat(d.wcoop).map((r) => r.v)) - 1) : undefined, max: d.wtemp.length ? Math.ceil(Math.max.apply(null, d.wtemp.concat(d.wcoop).map((r) => r.v)) + 1) : undefined }),
         this._dChart("Lufttryck (hPa)", [{ color: "#4dd0e1", pts: d.wpres }], { unit: "hPa", d: 0, min: pLo, max: pHi, h: 170 }),
       ],
     };
