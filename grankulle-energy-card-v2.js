@@ -252,7 +252,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
         <div class="leftcol">
         <div class="panel now" data-action="detail-open" data-tab="hus">
           <div class="panel-title">Just nu</div>
-          <div class="row"><span>☀️ Självförsörjning</span><b id="v-selfsuff">–%</b></div>
+          <div class="row"><span>☀️ Självförsörjning idag</span><b id="v-selfsuff">–%</b></div>
           <div class="row"><span>🔆 Solproduktion</span><b id="v-solar">– kW</b></div>
           <div class="row"><span>🏠 Husförbrukning</span><b id="v-house">– kW</b></div>
           <div class="row"><span>🔋 Husbatteri</span><b id="v-batt">–% · – kW</b></div>
@@ -539,6 +539,24 @@ class GrankulleEnergyCardV2 extends HTMLElement {
         this._solarToday = row && row.change != null ? row.change : null;
       }
     } catch (e) { console.warn("grankulle: solar stats failed", e); }
+    // self-sufficiency for the day so far: per 5 min, own energy (solar + battery discharge, at most the house load) / house load (car excluded)
+    try {
+      const mid = new Date(); mid.setHours(0, 0, 0, 0);
+      const ks = ["fronius_power", "battery_power", "house_power_l1", "house_power_l2", "house_power_l3", "zaptec_power"];
+      const ids = ks.map((k) => this._e(k)).filter(Boolean);
+      const r = await ws({ start_time: mid.toISOString(), end_time: new Date().toISOString(), statistic_ids: ids, period: "5minute", types: ["mean"] });
+      const m = {};
+      ks.forEach((k) => { (r[this._e(k)] || []).forEach((p) => { if (p.mean == null) return; (m[p.start] = m[p.start] || {})[k] = p.mean; }); });
+      let own = 0, tot = 0;
+      Object.keys(m).forEach((t) => {
+        const x = m[t]; if (x.house_power_l1 == null) return;
+        const h = Math.max(0, (x.house_power_l1 || 0) + (x.house_power_l2 || 0) + (x.house_power_l3 || 0) - (x.zaptec_power || 0));
+        const o = Math.min(h, Math.max(0, (x.fronius_power || 0)) + Math.max(0, -(x.battery_power || 0)));
+        tot += h; own += o;
+      });
+      this._selfDay = tot > 0 ? clamp(Math.round(own / tot * 100), 0, 100) : null;
+      this._update();
+    } catch (e) { console.warn("grankulle: self-sufficiency stats failed", e); }
     try {
       const ids = { gin: this._e("mp_grid_to_inv"), pv: this._e("mp_pv_to_inv"), dcc: this._e("dc_charge_energy"), dcd: this._e("dc_discharge_energy"), soc: this._e("battery_soc"), price: this._e("tibber_price") };
       if (Object.values(ids).some((v) => !v)) return;
@@ -993,7 +1011,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       tiles: [
         this._tg("Just nu", "g-house"),
         this._tile("Husförbrukning", this._n(now, 2) + " kW", "utan billaddning", "g-house"),
-        this._tile("Självförsörjning", (this.shadowRoot.getElementById("v-selfsuff") || {}).textContent || "–", "sol + batteri av husets last", "g-sell"),
+        this._tile("Självförsörjning", (this.shadowRoot.getElementById("v-selfsuff") || {}).textContent || "–", "sol + batteri av husets förbrukning sedan midnatt", "g-sell"),
         this._tg("Förbrukat " + this._rng(), "g-house"),
         this._pair(["Hus", this._n(tot, 1) + " kWh", "utan bil", "g-house"], ["Billaddning", this._n(tcar, 1) + " kWh", tot + tcar > 0 ? Math.round((tcar / (tot + tcar)) * 100) + " % av allt" : "", "g-car"]),
         this._pair(["Snitt (hus)", this._n(avg, 2) + " kW", "", "g-house"], ["Topp (hus)", pk ? this._n(pk.v, 2) + " kW" : "–", pk ? this._dayHm(pk.t) : "", "g-house"]),
@@ -2510,7 +2528,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     const battI = this._num("battery_current");
     const battT = this._num("battery_temp");
 
-    const selfSuff = house > 0
+    const selfSuff = this._selfDay != null ? this._selfDay : house > 0
       ? clamp(Math.round(((solar + Math.max(0, -battPower)) / house) * 100), 0, 100)
       : 100;
 
