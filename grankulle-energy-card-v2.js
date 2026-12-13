@@ -547,13 +547,16 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       const r = await ws({ start_time: mid.toISOString(), end_time: new Date().toISOString(), statistic_ids: ids, period: "5minute", types: ["mean"] });
       const m = {};
       ks.forEach((k) => { (r[this._e(k)] || []).forEach((p) => { if (p.mean == null) return; (m[p.start] = m[p.start] || {})[k] = p.mean; }); });
-      let own = 0, tot = 0;
+      // own = solar used directly + battery discharge x the solar share of what charged the battery that day (grid-charged battery energy does not count)
+      let direct = 0, tot = 0, disc = 0, chg = 0, solBatt = 0;
       Object.keys(m).forEach((t) => {
         const x = m[t]; if (x.house_power_l1 == null) return;
         const h = Math.max(0, (x.house_power_l1 || 0) + (x.house_power_l2 || 0) + (x.house_power_l3 || 0) - (x.zaptec_power || 0));
-        const o = Math.min(h, Math.max(0, (x.fronius_power || 0)) + Math.max(0, -(x.battery_power || 0)));
-        tot += h; own += o;
+        const sol = Math.max(0, x.fronius_power || 0), b = x.battery_power || 0;
+        direct += Math.min(h, sol); tot += h;
+        if (b < 0) disc += -b; else { chg += b; solBatt += Math.min(b, Math.max(0, sol - h)); }
       });
+      const own = direct + disc * (chg > 0 ? Math.min(1, solBatt / chg) : 0);
       this._selfDay = tot > 0 ? clamp(Math.round(own / tot * 100), 0, 100) : null;
       this._update();
     } catch (e) { console.warn("grankulle: self-sufficiency stats failed", e); }
@@ -1011,7 +1014,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       tiles: [
         this._tg("Just nu", "g-house"),
         this._tile("Husförbrukning", this._n(now, 2) + " kW", "utan billaddning", "g-house"),
-        this._tile("Självförsörjning", (this.shadowRoot.getElementById("v-selfsuff") || {}).textContent || "–", "sol + batteri av husets förbrukning sedan midnatt", "g-sell"),
+        this._tile("Självförsörjning", (this.shadowRoot.getElementById("v-selfsuff") || {}).textContent || "–", "egen sol (även via batteri) av husets förbrukning sedan midnatt", "g-sell"),
         this._tg("Förbrukat " + this._rng(), "g-house"),
         this._pair(["Hus", this._n(tot, 1) + " kWh", "utan bil", "g-house"], ["Billaddning", this._n(tcar, 1) + " kWh", tot + tcar > 0 ? Math.round((tcar / (tot + tcar)) * 100) + " % av allt" : "", "g-car"]),
         this._pair(["Snitt (hus)", this._n(avg, 2) + " kW", "", "g-house"], ["Topp (hus)", pk ? this._n(pk.v, 2) + " kW" : "–", pk ? this._dayHm(pk.t) : "", "g-house"]),
