@@ -108,6 +108,8 @@ const DEFAULT_ENTITIES = {
   greenhouse_humidity: null,
 
   water_valve: "cover.shellyplus2pm_30c9228094c0",
+  coop_door: "sensor.honslucka",                    // status from the door's own /status (REST sensor); attrs: lage, sparr, sparr_till, oppnar, stanger, ansluten
+  coop_door_lim: "input_number.honslucka_sparr_under_temperatur",
   water_timer: "timer.vattenventil",
   shelly1: "switch.shelly1_c45bbe7774e8",
   shelly2: "switch.shellyplug_s_4022d882ea60",
@@ -421,6 +423,15 @@ class GrankulleEnergyCardV2 extends HTMLElement {
                 <button class="cbtn" data-action="dess-mode" data-mode="green">Green</button>
               </div>
             </section>
+            <section id="c-door-sec">
+              <h4>Hönslucka</h4>
+              <div class="cstat" id="c-door-status">–</div>
+              <div class="crow">
+                <button class="cbtn" data-action="door-sparr" data-min="60" title="Håll luckan stängd i 60 min (förnyas ej automatiskt)">Spärra 1 tim</button>
+                <button class="cbtn" data-action="door-sparr" data-min="240" title="Håll luckan stängd i 240 min (max)">Spärra 4 tim</button>
+                <button class="cbtn" data-action="door-sparr" data-min="0" title="Ta bort spärren">Ta bort spärr</button>
+              </div>
+            </section>
           </div>
         </div>
 
@@ -459,6 +470,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       else if (a === "v60-heat-off") this._v60Heat(false);
       else if (a === "batt-full") this._battFull();
       else if (a === "batt-normal") this._battNormal();
+      else if (a === "door-sparr") this._doorSparr(parseInt(t.dataset.min, 10));
       else if (a === "frame") this._frame(t.dataset.do);
       else if (a === "hf-hours") { this._hfRead(); this._hf.hours = parseFloat(t.dataset.h); this._renderDetail(); }
       else if (a === "hf-now") { this._hfNow(); this._renderDetail(); }
@@ -2094,6 +2106,27 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       bf.title = lim === null ? "" : "ESS minsta SoC-gräns: " + Math.round(lim) + " %"; bf.classList.toggle("active", full);
     }
   }
+  // Hönslucka (own firmware, see /status): shows state + lets you hold the door closed ("spärr") through rest_command.honslucka_sparr
+  _doorSparr(min) {
+    if (!this._hass || !(min >= 0)) return;
+    this._hass.callService("rest_command", "honslucka_sparr", { min: Math.min(240, min) });
+    setTimeout(() => { try { this._hass.callService("homeassistant", "update_entity", { entity_id: this._e("coop_door") }); } catch (e) {} }, 2500);
+  }
+  _updDoor() {
+    const el = this.shadowRoot.getElementById("c-door-status"), sec = this.shadowRoot.getElementById("c-door-sec");
+    if (!el) return;
+    const st = this._hass && this._hass.states[this._e("coop_door")];
+    if (sec) sec.style.display = st ? "" : "none";
+    if (!st) return;
+    const at = st.attributes || {};
+    if (st.state === "unavailable" || st.state === "unknown" || at.ansluten === false) { el.textContent = "Luckan nås inte"; return; }
+    const open = /oppen|öppen|open/i.test(st.state);
+    let t = (open ? "🟢 Öppen" : "🔒 Stängd") + (at.oppnar ? " · öppnar " + at.oppnar : "") + (at.stanger ? " · stänger " + at.stanger : "");
+    if (at.sparr === true || at.sparr === "true") t += " · ⛔ SPÄRR" + (at.sparr_till ? " till " + at.sparr_till : "");
+    const lim = this._num("coop_door_lim");
+    if (lim !== null) t += " · auto-spärr under " + this._n(lim, 0) + " °C";
+    el.textContent = t;
+  }
   // Samsung The Frame: turn_off on a Frame = Art mode, a held power key = fully off; the dashboard is cast with Home Assistant's Cast "show view"
   _frame(what) {
     if (!this._hass) return;
@@ -2282,6 +2315,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     this._updBattFull();
 
     const fp = this._st("frame_player"), fsec = this.shadowRoot.getElementById("c-frame-sec");
+    this._updDoor();
     if (fsec) { fsec.style.display = fp ? "" : "none"; this._set("c-frame-status", fp ? (fp.state === "on" ? "Ansluten (på / Art mode)" : fp.state === "off" ? "Avstängd" : "ej tillgänglig") : "–"); }
     const dm = this._st("dess_mode_sw");
     this._markActive("c-dess", "mode", dm ? (dm.state === "on" ? "trade" : dm.state === "off" ? "green" : "") : "");
