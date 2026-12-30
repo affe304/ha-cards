@@ -458,12 +458,12 @@ class GrankulleEnergyCardV2 extends HTMLElement {
               <div class="door-form" id="c-door-f-sol">
                 <label>Öppna: min efter sol upp<input type="number" class="hf-in door-in" id="door-eu" min="-120" max="240" step="5" inputmode="numeric"></label>
                 <label>Stäng: min efter sol ner<input type="number" class="hf-in door-in" id="door-en" min="-120" max="240" step="5" inputmode="numeric"></label>
-                <label>Öppna aldrig före<input type="time" class="hf-in door-in" id="door-ti"></label>
-                <label>Stäng senast<input type="time" class="hf-in door-in" id="door-se"></label>
+                <label>Öppna aldrig före<input type="text" inputmode="numeric" maxlength="5" placeholder="TT:MM" autocomplete="off" class="hf-in door-in hm" id="door-ti"></label>
+                <label>Stäng senast<input type="text" inputmode="numeric" maxlength="5" placeholder="TT:MM" autocomplete="off" class="hf-in door-in hm" id="door-se"></label>
               </div>
               <div class="door-form" id="c-door-f-fast">
-                <label>Öppnar kl<input type="time" class="hf-in door-in" id="door-fo"></label>
-                <label>Stänger kl<input type="time" class="hf-in door-in" id="door-fs"></label>
+                <label>Öppnar kl<input type="text" inputmode="numeric" maxlength="5" placeholder="TT:MM" autocomplete="off" class="hf-in door-in hm" id="door-fo"></label>
+                <label>Stänger kl<input type="text" inputmode="numeric" maxlength="5" placeholder="TT:MM" autocomplete="off" class="hf-in door-in hm" id="door-fs"></label>
               </div>
               <div class="crow"><button class="cbtn" id="c-door-save" data-action="door-save" style="display:none">Spara tider</button></div>
               <div class="crow"><button class="cbtn" data-action="detail-tab" data-tab="vader">📈 Temperaturhistorik ▸</button></div>
@@ -473,6 +473,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       </div>
     `;
 
+    this.shadowRoot.addEventListener("change", (ev) => { const t = ev.target; if (t && t.classList && t.classList.contains("hm")) { const v = this._hm(t.value); if (v) t.value = v; } });
     this.shadowRoot.addEventListener("input", (ev) => { if (ev.target && ev.target.classList && ev.target.classList.contains("door-in")) { this._doorDirty = true; this._updDoor(); this._idleReset(); return; } if (ev.target && ev.target.classList && ev.target.classList.contains("hf-in")) { this._hfRead(); this._idleReset(); } });
     this.shadowRoot.addEventListener("click", (ev) => {
       if (ev.target.id === "detail") { this._closeDetail(); return; }
@@ -1324,12 +1325,18 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     const ts = this._hfSched();
     if (ts) { this._hf.lead = ts.lead; if (ts.on) { const s = new Date(ts.start); this._hf.date = this._hfFmtDate(s); this._hf.time = this._hfFmtTime(s); this._hf.hours = ts.hours; } }
   }
+  // times are typed as text so they are 24 h everywhere (a native time field follows the browser's language and may show AM/PM)
+  _hm(v) {
+    const m = /^(\d{1,2})(?:[:.\s]?(\d{2}))?$/.exec(String(v == null ? "" : v).trim());
+    if (!m || +m[1] > 23 || +(m[2] || 0) > 59) return null;
+    return String(+m[1]).padStart(2, "0") + ":" + (m[2] || "00");
+  }
   _hfRead() {
     this._hfInit();
     const r = this.shadowRoot;
     const d = r.getElementById("hf-date"), t = r.getElementById("hf-time"), h = r.getElementById("hf-hours");
     if (d && d.value) this._hf.date = d.value;
-    if (t && t.value) this._hf.time = t.value;
+    if (t && t.value) this._hf.time = this._hm(t.value) || t.value;
     if (h && h.value !== "") { const v = parseFloat(h.value.replace(",", ".")); if (isFinite(v)) this._hf.hours = v; }
     const l = r.getElementById("hf-lead");
     if (l && l.value !== "") { const v = parseFloat(l.value.replace(",", ".")); if (isFinite(v)) this._hf.lead = v; }
@@ -1430,7 +1437,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     } else st = "Inget schema är aktivt.";
     h += '<div class="hf-st ' + cls + '">' + st + (ms != null ? ' <span class="hf-sub">Victron minsta SoC nu: ' + this._n(ms, 0) + " %" + (soc != null ? " · batteri " + this._n(soc, 0) + " %" : "") + "</span>" : "") + "</div>";
     if (needUp) h += '<div class="hf-st warn" style="margin-top:0">Schemaläggningen behöver uppdateras för förladdning. <button class="fr-b on" data-action="hf-setup"' + (this._hfBusy ? " disabled" : "") + '>⚙️ Uppdatera</button>' + (this._hfMsg ? " " + this._hfMsg : "") + "</div>";
-    h += '<div class="hf-form"><label>Fullt från (dag)<input type="date" id="hf-date" class="hf-in" value="' + f.date + '"></label><label>Starttid<input type="time" id="hf-time" class="hf-in" value="' + f.time + '"></label><label>Antal timmar<input type="number" id="hf-hours" class="hf-in" min="0.5" max="168" step="0.5" inputmode="decimal" value="' + f.hours + '"></label><label>Ladda i förväg (tim)<input type="number" id="hf-lead" class="hf-in" min="0" max="24" step="0.5" inputmode="decimal" value="' + f.lead + '"></label></div>';
+    h += '<div class="hf-form"><label>Fullt från (dag)<input type="date" id="hf-date" class="hf-in" value="' + f.date + '"></label><label>Starttid<input type="text" inputmode="numeric" maxlength="5" placeholder="TT:MM" autocomplete="off" id="hf-time" class="hf-in hm" value="' + f.time + '"></label><label>Antal timmar<input type="number" id="hf-hours" class="hf-in" min="0.5" max="168" step="0.5" inputmode="decimal" value="' + f.hours + '"></label><label>Ladda i förväg (tim)<input type="number" id="hf-lead" class="hf-in" min="0" max="24" step="0.5" inputmode="decimal" value="' + f.lead + '"></label></div>';
     h += '<div class="fr-row hf-pre">' + [1, 3, 6, 12, 24, 48, 72].map((x) => '<button class="fr-b' + (Math.abs(f.hours - x) < 0.01 ? " on" : "") + '" data-action="hf-hours" data-h="' + x + '">' + x + " tim</button>").join("") + "</div>";
     h += '<div class="fr-row" style="margin-top:8px"><button class="fr-b on" data-action="hf-save">💾 Spara schema</button><button class="fr-b" data-action="hf-now">▶ Börja nu</button>' + (S && S.on ? '<button class="fr-b warn" data-action="hf-cancel">✖ Avbryt schemat</button>' : "") + "</div>";
     h += '<div class="d-note" style="margin-top:8px;line-height:1.5">Batteriet ska vara 100 % när perioden börjar: Victrons minsta SoC sätts till 100 % redan Ladda i förväg-tiden före starten (3 tim räcker oftast från tomt, ställ in mer om du vill ha marginal) och hålls på 100 % hela perioden. Vid elavbrott används batteriet som reserv, och efteråt återställs det normala värdet. Att fylla batteriet kan betyda inköp från nätet. ' + (soc != null ? "Nu " + this._n(soc, 0) + " % (ca " + this._n(Math.max(0, 100 - soc) / 100 * cap, 1) + " kWh till fullt)." : "") + "</div>";
@@ -2172,11 +2179,15 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     const at = st.attributes || {}, parts = [];
     const fastNow = at.fast === true || at.fast === "true";
     if (this._doorFast !== fastNow) parts.push("fast=" + (this._doorFast ? 1 : 0));
+    const vals = {};
     for (const f of this._doorFields()) {
       const el = this.shadowRoot.getElementById("door-" + f); if (!el || el.value === "") continue;
-      if (String(el.value) !== String(at[f])) parts.push(f + "=" + el.value);
+      let v = el.value;
+      if (el.classList.contains("hm")) { v = this._hm(v); if (!v) { this._toast("Skriv tiden som TT:MM, 00:00–23:59"); return; } el.value = v; }
+      vals[f] = v;
+      if (String(v) !== String(at[f])) parts.push(f + "=" + v);
     }
-    if (this._doorFast && (!this.shadowRoot.getElementById("door-fo").value || this.shadowRoot.getElementById("door-fo").value >= this.shadowRoot.getElementById("door-fs").value)) { this._toast("Öppning måste vara före stängning"); return; }
+    if (this._doorFast && (!vals.fo || !vals.fs || vals.fo >= vals.fs)) { this._toast("Öppning måste vara före stängning"); return; }
     if (!parts.length) { this._doorDirty = false; this._updDoor(); return; }
     this._hass.callService("rest_command", "honslucka_spara", { data: parts.join("&") });
     this._doorDirty = false;
@@ -3127,6 +3138,7 @@ const STYLE = `
   #d-door .door-form { gap: 10px; margin: 8px 0; }
   #d-door .door-form label { font-size: 13px; }
   #d-door .door-form .hf-in { min-height: 46px; font-size: 18px; }
+  .hf-form .hm { width: 110px; }
   .cbtn.warn { background: #ff5a5a !important; color: #fff; }
   .hf-pre .fr-b { min-width: 0; padding: 8px 12px; font-size: 14px; min-height: 44px; }
   .fr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
