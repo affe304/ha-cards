@@ -320,7 +320,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
         <div class="tag green" id="tag-greenhouse" style="left:91%; top:27%; display:none;">
           <div class="tag-lbl">VÄXTHUS</div><div class="tag-val" id="tag-v-greenhouse">–</div>
         </div>
-        <div class="tag" id="tag-coop" data-action="detail-open" data-tab="vader" style="left:87%; top:58%;">
+        <div class="tag" id="tag-coop" data-action="detail-open" data-tab="hons" style="left:87%; top:58%;">
           <div class="tag-lbl">HÖNSHUS</div><div class="tag-val" id="tag-v-coop">–</div>
           <div class="tag-sub tag-warnsub" id="tag-s-coop"></div>
         </div>
@@ -360,6 +360,11 @@ class GrankulleEnergyCardV2 extends HTMLElement {
         <div class="controls" id="controls">
           <div class="controls-head" data-action="toggle-controls"><span>🎛️ Styrning</span><button class="cbtn close" aria-label="Fäll ihop/ut">▾</button></div>
           <div class="controls-grid">
+            <section id="c-door-sec">
+              <h4>Hönslucka</h4>
+              <div class="cstat" id="c-door-mini">–</div>
+              <div class="crow"><button class="cbtn" data-action="detail-open" data-tab="hons" title="Auto/Öppna/Stäng, spärr och tider">🐔 Öppna hönshus ▸</button></div>
+            </section>
             <section>
               <h4>Zaptec</h4>
               <div class="cstat" id="c-zaptec-status">–</div>
@@ -423,8 +428,17 @@ class GrankulleEnergyCardV2 extends HTMLElement {
                 <button class="cbtn" data-action="dess-mode" data-mode="green">Green</button>
               </div>
             </section>
-            <section id="c-door-sec">
-              <h4>Hönslucka</h4>
+          </div>
+        </div>
+
+      </div>
+      <div class="detail" id="detail" style="display:none">
+        <div class="d-box">
+          <div class="d-head"><div class="d-tabs" id="d-tabs"></div><div class="d-range" id="d-range"></div><button class="d-close" data-action="detail-close" aria-label="Stäng">✕</button></div>
+          <div class="d-body" id="d-body"></div>
+          <div class="d-body" id="d-door" style="display:none">
+            <div class="d-tiles" id="c-door-tiles"></div>
+            <div class="door-page">
               <div class="cstat" id="c-door-status">–</div>
               <div class="crow" id="c-door-lage">
                 <button class="cbtn" data-action="door-lage" data-v="0" title="Luckan följer tiderna själv">Auto</button>
@@ -452,15 +466,9 @@ class GrankulleEnergyCardV2 extends HTMLElement {
                 <label>Stänger kl<input type="time" class="hf-in door-in" id="door-fs"></label>
               </div>
               <div class="crow"><button class="cbtn" id="c-door-save" data-action="door-save" style="display:none">Spara tider</button></div>
-            </section>
+              <div class="crow"><button class="cbtn" data-action="detail-tab" data-tab="vader">📈 Temperaturhistorik ▸</button></div>
+            </div>
           </div>
-        </div>
-
-      </div>
-      <div class="detail" id="detail" style="display:none">
-        <div class="d-box">
-          <div class="d-head"><div class="d-tabs" id="d-tabs"></div><div class="d-range" id="d-range"></div><button class="d-close" data-action="detail-close" aria-label="Stäng">✕</button></div>
-          <div class="d-body" id="d-body"></div>
         </div>
       </div>
     `;
@@ -775,7 +783,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
   _detailTabs() {
     return [
       { k: "sol", t: "☀️ Sol" }, { k: "hus", t: "🏠 Hus" }, { k: "batt", t: "🔋 Batteri" },
-      { k: "nat", t: "⚡ Nät" }, { k: "bil", t: "🚗 Bil" }, { k: "pris", t: "💰 Elpris" }, { k: "plan", t: "🗓 Plan" }, { k: "vit", t: "🧺 Vitvaror" }, { k: "vader", t: "🌬️ Väder" }, { k: "mp", t: "🔌 Multiplus" }, { k: "spar", t: "💸 Besparing" }, { k: "avbrott", t: "🔦 Elavbrott" },
+      { k: "nat", t: "⚡ Nät" }, { k: "bil", t: "🚗 Bil" }, { k: "pris", t: "💰 Elpris" }, { k: "plan", t: "🗓 Plan" }, { k: "vit", t: "🧺 Vitvaror" }, { k: "vader", t: "🌬️ Väder" }, { k: "hons", t: "🐔 Hönshus" }, { k: "mp", t: "🔌 Multiplus" }, { k: "spar", t: "💸 Besparing" }, { k: "avbrott", t: "🔦 Elavbrott" },
     ].concat(this._st("frame_player") ? [{ k: "frame", t: "📺 The Frame" }] : []);
   }
   _openDetail(tab) {
@@ -979,6 +987,10 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     root.getElementById("d-tabs").innerHTML = this._detailTabs().map((t) => '<button class="d-tab' + (t.k === this._dTab ? " on" : "") + '" data-action="detail-tab" data-tab="' + t.k + '">' + t.t + "</button>").join("");
     root.getElementById("d-range").innerHTML = [["24h", "24 tim"], ["7d", "7 dygn"]].map((r) => '<button class="d-rb' + (r[0] === this._dRange ? " on" : "") + '" data-action="detail-range" data-range="' + r[0] + '">' + r[1] + "</button>").join("");
     const rg = root.getElementById("d-range"); if (rg) rg.style.display = this._dTab === "frame" || this._dTab === "spar" || this._dTab === "avbrott" ? "none" : "";
+    const door = root.getElementById("d-door");
+    if (door) door.style.display = this._dTab === "hons" ? "" : "none";
+    body.style.display = this._dTab === "hons" ? "none" : "";
+    if (this._dTab === "hons") { if (rg) rg.style.display = "none"; this._updDoor(); return; }
     if (this._dTab === "avbrott") {
       if (rg) rg.style.display = "none";
       { const ae = root.activeElement; if (ae && ae.classList && ae.classList.contains("hf-in") && body.contains(ae)) return; }
@@ -2179,7 +2191,12 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     if (!el) return;
     const st = this._hass && this._hass.states[this._e("coop_door")];
     if (sec) sec.style.display = st ? "" : "none";
-    if (!st) return;
+    const tiles = root.getElementById("c-door-tiles");
+    if (tiles) {
+      const ct = this._num("coop_temp"), ch = this._num("coop_hum"), out = this._num("weather_temp");
+      tiles.innerHTML = this._tile("Hönshus nu", this._n(ct, 1) + " °C", ch !== null ? Math.round(ch) + " % luftfuktighet" : "", "g-coop") + this._tile("Ute nu", this._n(out, 1) + " °C", "", "g-temp");
+    }
+    if (!st) { el.textContent = "Luckan nås inte"; return; }
     const at = st.attributes || {};
     const down = st.state === "unavailable" || st.state === "unknown" || at.ansluten === false;
     const open = /oppen|öppen|open/i.test(st.state);
@@ -2195,6 +2212,8 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       if (lim !== null) t += " · auto-spärr under " + this._n(lim, 0) + " °C";
     }
     el.textContent = t;
+    const mini = root.getElementById("c-door-mini");
+    if (mini) mini.textContent = down ? "Luckan nås inte" : (open ? "🟢 Öppen" : "🔒 Stängd") + (lageTxt ? " · " + lageTxt : "") + (at.sparr === true || at.sparr === "true" ? " · ⛔ spärr" : "");
     // mode buttons
     const lb = root.getElementById("c-door-lage");
     if (lb) lb.querySelectorAll(".cbtn").forEach((b) => b.classList.toggle("active", { "0": "auto", "1": "oppna", "2": "stang" }[b.dataset.v] === at.lage));
@@ -2760,7 +2779,8 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     this._set("tag-v-coop", coopTxt);
     this._set("v-sens-coop", coopTxt);
     const cbv = this._num("coop_batt_v");
-    this._set("tag-s-coop", cbv !== null && cbv < 2.35 ? "⚠ Lågt batteri " + cbv.toFixed(2) + " V" : "");
+    const doorSt = this._st("coop_door"), door = doorSt ? doorSt.state : null;
+    this._set("tag-s-coop", cbv !== null && cbv < 2.35 ? "⚠ Lågt batteri " + cbv.toFixed(2) + " V" : door === "stangd" ? "🔒 Lucka stängd" : door === "oppen" ? "🟢 Lucka öppen" : "");
 
     const ghTemp = this._num("greenhouse_temp");
     const ghHum = this._num("greenhouse_humidity");
@@ -3099,6 +3119,14 @@ const STYLE = `
   .door-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0; align-items: end; }
   .door-form label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; opacity: 0.9; min-width: 0; }
   .door-form .hf-in { min-height: 34px; font-size: 14px; width: 100%; box-sizing: border-box; padding: 3px 6px; border-radius: 8px; }
+  #d-door .door-page { max-width: 760px; margin-top: 12px; }
+  #d-door .cstat { font-size: 16px; margin-bottom: 10px; }
+  #d-door .clabel { font-size: 12px; margin: 14px 0 6px; }
+  #d-door .crow { gap: 8px; margin-bottom: 8px; }
+  #d-door .cbtn { font-size: 16px; min-height: 46px; padding: 8px 18px; border-radius: 10px; }
+  #d-door .door-form { gap: 10px; margin: 8px 0; }
+  #d-door .door-form label { font-size: 13px; }
+  #d-door .door-form .hf-in { min-height: 46px; font-size: 18px; }
   .cbtn.warn { background: #ff5a5a !important; color: #fff; }
   .hf-pre .fr-b { min-width: 0; padding: 8px 12px; font-size: 14px; min-height: 44px; }
   .fr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
