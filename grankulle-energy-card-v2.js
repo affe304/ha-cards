@@ -426,11 +426,32 @@ class GrankulleEnergyCardV2 extends HTMLElement {
             <section id="c-door-sec">
               <h4>Hönslucka</h4>
               <div class="cstat" id="c-door-status">–</div>
+              <div class="crow" id="c-door-lage">
+                <button class="cbtn" data-action="door-lage" data-v="0" title="Luckan följer tiderna själv">Auto</button>
+                <button class="cbtn" data-action="door-lage" data-v="1" title="Öppna nu (gäller till nästa automatiska skifte)">Öppna</button>
+                <button class="cbtn" id="c-door-close" data-action="door-lage" data-v="2" title="Stäng nu (gäller till nästa automatiska skifte). Frågar först.">Stäng</button>
+              </div>
               <div class="crow">
-                <button class="cbtn" data-action="door-sparr" data-min="60" title="Håll luckan stängd i 60 min (förnyas ej automatiskt)">Spärra 1 tim</button>
+                <button class="cbtn" data-action="door-sparr" data-min="60" title="Håll luckan stängd i 60 min">Spärra 1 tim</button>
                 <button class="cbtn" data-action="door-sparr" data-min="240" title="Håll luckan stängd i 240 min (max)">Spärra 4 tim</button>
                 <button class="cbtn" data-action="door-sparr" data-min="0" title="Ta bort spärren">Ta bort spärr</button>
               </div>
+              <div class="clabel">Tider</div>
+              <div class="crow" id="c-door-fastsel">
+                <button class="cbtn" data-action="door-fast" data-f="0">Solen</button>
+                <button class="cbtn" data-action="door-fast" data-f="1">Fasta klockslag</button>
+              </div>
+              <div class="door-form" id="c-door-f-sol">
+                <label>Öppna: min efter sol upp<input type="number" class="hf-in door-in" id="door-eu" min="-120" max="240" step="5" inputmode="numeric"></label>
+                <label>Stäng: min efter sol ner<input type="number" class="hf-in door-in" id="door-en" min="-120" max="240" step="5" inputmode="numeric"></label>
+                <label>Öppna aldrig före<input type="time" class="hf-in door-in" id="door-ti"></label>
+                <label>Stäng senast<input type="time" class="hf-in door-in" id="door-se"></label>
+              </div>
+              <div class="door-form" id="c-door-f-fast">
+                <label>Öppnar kl<input type="time" class="hf-in door-in" id="door-fo"></label>
+                <label>Stänger kl<input type="time" class="hf-in door-in" id="door-fs"></label>
+              </div>
+              <div class="crow"><button class="cbtn" id="c-door-save" data-action="door-save" style="display:none">Spara tider</button></div>
             </section>
           </div>
         </div>
@@ -444,7 +465,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       </div>
     `;
 
-    this.shadowRoot.addEventListener("input", (ev) => { if (ev.target && ev.target.classList && ev.target.classList.contains("hf-in")) { this._hfRead(); this._idleReset(); } });
+    this.shadowRoot.addEventListener("input", (ev) => { if (ev.target && ev.target.classList && ev.target.classList.contains("door-in")) { this._doorDirty = true; this._updDoor(); this._idleReset(); return; } if (ev.target && ev.target.classList && ev.target.classList.contains("hf-in")) { this._hfRead(); this._idleReset(); } });
     this.shadowRoot.addEventListener("click", (ev) => {
       if (ev.target.id === "detail") { this._closeDetail(); return; }
       const btn = ev.target.closest && ev.target.closest("button");
@@ -453,7 +474,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       if (!t) { return; }
       const a = t.dataset.action;
       // clear confirmation for buttons that send something (not for navigation inside the card)
-      if (btn && !/^(detail-|toggle-controls|spar-eff|spar-all)/.test(a)) this._toast("✓ Skickat · " + (btn.textContent || "").replace(/\s+/g, " ").trim().slice(0, 40));
+      if (btn && !/^(detail-|toggle-controls|spar-eff|spar-all|door-fast|door-save)/.test(a) && !(a === "door-lage" && t.dataset.v === "2" && !(this._doorCloseUntil > Date.now()))) this._toast("✓ Skickat · " + (btn.textContent || "").replace(/\s+/g, " ").trim().slice(0, 40));
       if (a === "detail-open") this._openDetail(t.dataset.tab);
       else if (a === "detail-tab") { this._dTab = t.dataset.tab; this._renderDetail(); if (this._dTab === "plan" || this._dTab === "vit") this._loadPlan(); }
       else if (a === "detail-range") { this._dRange = t.dataset.range; this._renderDetail(); this._loadDetail(); }
@@ -471,6 +492,9 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       else if (a === "batt-full") this._battFull();
       else if (a === "batt-normal") this._battNormal();
       else if (a === "door-sparr") this._doorSparr(parseInt(t.dataset.min, 10));
+      else if (a === "door-lage") this._doorLage(parseInt(t.dataset.v, 10));
+      else if (a === "door-fast") { this._doorFast = t.dataset.f === "1"; this._doorDirty = true; this._updDoor(); }
+      else if (a === "door-save") this._doorSave();
       else if (a === "frame") this._frame(t.dataset.do);
       else if (a === "hf-hours") { this._hfRead(); this._hf.hours = parseFloat(t.dataset.h); this._renderDetail(); }
       else if (a === "hf-now") { this._hfNow(); this._renderDetail(); }
@@ -2106,26 +2130,93 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       bf.title = lim === null ? "" : "ESS minsta SoC-gräns: " + Math.round(lim) + " %"; bf.classList.toggle("active", full);
     }
   }
-  // Hönslucka (own firmware, see /status): shows state + lets you hold the door closed ("spärr") through rest_command.honslucka_sparr
+  // Hönslucka (own firmware, see /status): the door keeps its own settings; HA only shows them and sends commands
+  // through rest_command.honslucka_lage / _spara / _sparr (POST, application/x-www-form-urlencoded).
+  _doorRefresh() { setTimeout(() => { try { this._hass.callService("homeassistant", "update_entity", { entity_id: this._e("coop_door") }); } catch (e) {} }, 2500); }
   _doorSparr(min) {
     if (!this._hass || !(min >= 0)) return;
     this._hass.callService("rest_command", "honslucka_sparr", { min: Math.min(240, min) });
-    setTimeout(() => { try { this._hass.callService("homeassistant", "update_entity", { entity_id: this._e("coop_door") }); } catch (e) {} }, 2500);
+    this._doorRefresh();
+  }
+  // v: 0 Auto, 1 Öppna, 2 Stäng. Stäng needs a second press within 6 s (hens may be outside).
+  _doorLage(v) {
+    if (!this._hass || !(v >= 0 && v <= 2)) return;
+    if (v === 2 && !(this._doorCloseUntil > Date.now())) {
+      this._doorCloseUntil = Date.now() + 6000;
+      this._toast("⚠ Hönor ute? Tryck Stäng igen inom 6 s för att bekräfta");
+      this._updDoor();
+      setTimeout(() => this._updDoor(), 6100);
+      return;
+    }
+    this._doorCloseUntil = 0;
+    this._hass.callService("rest_command", "honslucka_lage", { v });
+    this._doorRefresh();
+    this._updDoor();
+  }
+  _doorFields() { return this._doorFast ? ["fo", "fs"] : ["eu", "en", "ti", "se"]; }
+  // sends only what changed; the door ignores invalid values and keeps the old ones
+  _doorSave() {
+    const st = this._hass && this._hass.states[this._e("coop_door")]; if (!st) return;
+    const at = st.attributes || {}, parts = [];
+    const fastNow = at.fast === true || at.fast === "true";
+    if (this._doorFast !== fastNow) parts.push("fast=" + (this._doorFast ? 1 : 0));
+    for (const f of this._doorFields()) {
+      const el = this.shadowRoot.getElementById("door-" + f); if (!el || el.value === "") continue;
+      if (String(el.value) !== String(at[f])) parts.push(f + "=" + el.value);
+    }
+    if (this._doorFast && (!this.shadowRoot.getElementById("door-fo").value || this.shadowRoot.getElementById("door-fo").value >= this.shadowRoot.getElementById("door-fs").value)) { this._toast("Öppning måste vara före stängning"); return; }
+    if (!parts.length) { this._doorDirty = false; this._updDoor(); return; }
+    this._hass.callService("rest_command", "honslucka_spara", { data: parts.join("&") });
+    this._doorDirty = false;
+    this._doorPendUntil = Date.now() + 8000; // keep the sent values on screen until /status has them
+    setTimeout(() => this._updDoor(), 8100);
+    this._doorRefresh();
+    this._updDoor();
+    this._toast("✓ Skickat · " + parts.join(" "));
   }
   _updDoor() {
-    const el = this.shadowRoot.getElementById("c-door-status"), sec = this.shadowRoot.getElementById("c-door-sec");
+    const root = this.shadowRoot, el = root.getElementById("c-door-status"), sec = root.getElementById("c-door-sec");
     if (!el) return;
     const st = this._hass && this._hass.states[this._e("coop_door")];
     if (sec) sec.style.display = st ? "" : "none";
     if (!st) return;
     const at = st.attributes || {};
-    if (st.state === "unavailable" || st.state === "unknown" || at.ansluten === false) { el.textContent = "Luckan nås inte"; return; }
+    const down = st.state === "unavailable" || st.state === "unknown" || at.ansluten === false;
     const open = /oppen|öppen|open/i.test(st.state);
-    let t = (open ? "🟢 Öppen" : "🔒 Stängd") + (at.oppnar ? " · öppnar " + at.oppnar : "") + (at.stanger ? " · stänger " + at.stanger : "");
-    if (at.sparr === true || at.sparr === "true") t += " · ⛔ SPÄRR" + (at.sparr_till ? " till " + at.sparr_till : "");
-    const lim = this._num("coop_door_lim");
-    if (lim !== null) t += " · auto-spärr under " + this._n(lim, 0) + " °C";
+    const lageTxt = { auto: "Auto", oppna: "Öppna", stang: "Stäng" }[at.lage] || at.lage || "";
+    let t;
+    if (down) t = "Luckan nås inte";
+    else {
+      t = (open ? "🟢 Öppen" : "🔒 Stängd") + (lageTxt ? " · läge " + lageTxt : "");
+      if (at.klocka_ok !== false && (at.oppnar || at.stanger)) t += " · idag " + (at.oppnar || "–") + "–" + (at.stanger || "–"); else if (at.klocka_ok === false) t += " · klockan ej ställd";
+      if (at.sparr === true || at.sparr === "true") t += " · ⛔ SPÄRR" + (at.sparr_till ? " till " + at.sparr_till : "");
+      if (typeof at.rssi === "number") t += " · " + at.rssi + " dBm";
+      const lim = this._num("coop_door_lim");
+      if (lim !== null) t += " · auto-spärr under " + this._n(lim, 0) + " °C";
+    }
     el.textContent = t;
+    // mode buttons
+    const lb = root.getElementById("c-door-lage");
+    if (lb) lb.querySelectorAll(".cbtn").forEach((b) => b.classList.toggle("active", { "0": "auto", "1": "oppna", "2": "stang" }[b.dataset.v] === at.lage));
+    const cb = root.getElementById("c-door-close");
+    if (cb) { const armed = this._doorCloseUntil > Date.now(); cb.textContent = armed ? "Bekräfta: Stäng" : "Stäng"; cb.classList.toggle("warn", armed); }
+    // settings form: follows the door's /status until the user edits (then it is a draft until Spara)
+    const fastNow = at.fast === true || at.fast === "true";
+    const hold = this._doorDirty || this._doorPendUntil > Date.now();
+    if (!hold) this._doorFast = fastNow;
+    const fs = root.getElementById("c-door-fastsel");
+    if (fs) fs.querySelectorAll(".cbtn").forEach((b) => b.classList.toggle("active", (b.dataset.f === "1") === !!this._doorFast));
+    const fsol = root.getElementById("c-door-f-sol"), ffast = root.getElementById("c-door-f-fast");
+    if (fsol) fsol.style.display = this._doorFast ? "none" : "";
+    if (ffast) ffast.style.display = this._doorFast ? "" : "none";
+    const ae = root.activeElement;
+    for (const f of ["eu", "en", "ti", "se", "fo", "fs"]) {
+      const inp = root.getElementById("door-" + f);
+      if (!inp || hold || ae === inp) continue;
+      if (at[f] != null && String(inp.value) !== String(at[f])) inp.value = at[f];
+    }
+    const sv = root.getElementById("c-door-save");
+    if (sv) sv.style.display = this._doorDirty ? "" : "none";
   }
   // Samsung The Frame: turn_off on a Frame = Art mode, a held power key = fully off; the dashboard is cast with Home Assistant's Cast "show view"
   _frame(what) {
@@ -3004,6 +3095,11 @@ const STYLE = `
   .hf-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.9; }
   .hf-in { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 10px; min-height: 46px; padding: 6px 10px; font-size: 18px; font-family: inherit; color-scheme: dark; }
   .hf-in[type=number] { width: 110px; }
+  .controls #c-door-sec { grid-column: 1 / -1; }
+  .door-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0; align-items: end; }
+  .door-form label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; opacity: 0.9; min-width: 0; }
+  .door-form .hf-in { min-height: 34px; font-size: 14px; width: 100%; box-sizing: border-box; padding: 3px 6px; border-radius: 8px; }
+  .cbtn.warn { background: #ff5a5a !important; color: #fff; }
   .hf-pre .fr-b { min-width: 0; padding: 8px 12px; font-size: 14px; min-height: 44px; }
   .fr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
   .fr-b { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.2); border-radius: 10px; min-width: 52px; min-height: 48px; padding: 8px 14px; font-size: 16px; font-family: inherit; cursor: pointer; touch-action: manipulation; }
