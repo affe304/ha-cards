@@ -2926,12 +2926,36 @@ const STYLE = `
 
   .bg-layer { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: 0; transition: opacity 4s ease; pointer-events: none; }
   /* wide (16:9 photo) layout: tag positions matched to the photo */
-  .photo-card.wide #tag-v60 { left: 24% !important; top: 66% !important; }
+  .photo-card.wide #tag-v60 { left: 14% !important; top: 78% !important; }
   .photo-card.wide #lamp-v60 { left: 20% !important; top: 57% !important; }
   .photo-card.wide #lamp-leaf { left: 6% !important; top: 40% !important; }
   .photo-card.wide #tag-grid { left: 61% !important; top: 43% !important; }
   .photo-card.wide #tag-hose { left: 74% !important; top: 79% !important; }
   .photo-card.wide #tag-coop { left: 86% !important; top: 76% !important; }
+  /* wide layout on large screens: keep the boxes off the cars (lower left) and off the roof */
+  @media (min-width: 901px) {
+    .photo-card.wide .leftcol { left: 0.8%; top: 8.5%; bottom: auto; width: 22.6%; display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: "now batt" "price day"; gap: 0.45cqw; align-items: start; }
+    .photo-card.wide .leftcol .panel { padding: 0.45cqw 0.55cqw; font-size: max(9px, 0.7cqw); box-sizing: border-box; }
+    .photo-card.wide .leftcol .panel-title { font-size: max(8px, 0.55cqw); margin-bottom: 0.2cqw; }
+    .photo-card.wide .leftcol .row { padding: 0.05cqw 0; gap: 0.4cqw; white-space: nowrap; }
+    .photo-card.wide .leftcol .row.small { font-size: max(8px, 0.63cqw); white-space: normal; }
+    .photo-card.wide .leftcol .now { grid-area: now; align-self: stretch; }
+    .photo-card.wide .leftcol .price { grid-area: price; }
+    .photo-card.wide .leftcol .price-big { font-size: 1.3cqw; }
+    .photo-card.wide .leftcol .price-lvl { font-size: max(10px, 0.72cqw); margin-top: 0; }
+    .photo-card.wide .leftcol .price-sub { font-size: max(8px, 0.55cqw); }
+    .photo-card.wide .leftcol .batt { grid-area: batt; align-self: stretch; display: grid; grid-template-columns: auto 1fr; column-gap: 0.55cqw; align-content: center; align-items: center; text-align: left; }
+    .photo-card.wide .leftcol .batt .panel-title { grid-column: 1 / -1; }
+    .photo-card.wide .leftcol .batt .gauge { grid-column: 1; grid-row: 2 / span 3; width: 3.4cqw; height: 3.4cqw; margin: 0; }
+    .photo-card.wide .leftcol .batt .row { grid-column: 2; }
+    .photo-card.wide .leftcol .energyday { grid-area: day; }
+    .photo-card.wide .leftcol .energyday .panel-title[style] { margin: 0.25cqw 0 0 !important; }
+    /* price chart ends before the chimneys, event list moves to the lower left corner */
+    .photo-card.wide .topcol { bottom: 1.5%; }
+    .photo-card.wide .topcol .panel, .photo-card.wide .topcol .alarmbanner { margin-left: 24.4%; width: 28.6%; flex-shrink: 0; }
+    .photo-card.wide .topcol #evpanel { margin: auto 0 0 0.8%; width: 22.6%; max-height: 7.4cqw; flex-shrink: 1; }
+    .photo-card.wide .controls { width: 22%; }
+  }
   .c-sens { cursor: pointer; }
   .c-sens .srow { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-size: max(10px, 0.68vw); opacity: 0.92; }
 
