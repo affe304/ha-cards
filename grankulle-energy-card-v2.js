@@ -2954,7 +2954,9 @@ const STYLE = `
     .photo-card.wide .topcol { bottom: 1.5%; }
     .photo-card.wide .topcol .panel, .photo-card.wide .topcol .alarmbanner { margin-left: 24.4%; width: 28.6%; flex-shrink: 0; }
     .photo-card.wide .topcol #evpanel { margin: auto 0 0 0.8%; width: 22.6%; max-height: 7.4cqw; flex-shrink: 1; }
-    .photo-card.wide .controls { width: 22%; }
+    .photo-card.wide .controls { width: 23.5%; }
+    .photo-card.wide .c-sens .srow { white-space: nowrap; gap: 4px; }
+    .photo-card.wide .ctl-car { width: 3.2vw; min-width: 44px; }
   }
   .c-sens { cursor: pointer; }
   .c-sens .srow { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-size: max(10px, 0.68vw); opacity: 0.92; }
