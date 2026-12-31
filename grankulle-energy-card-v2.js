@@ -522,7 +522,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       else if (a === "toggle-hose") this._setValve(this._valveIsOn() ? 0 : 30);
     });
 
-    // back to the main view 30 s after the last touch/mouse/scroll/key in the detail window
+    // back to the main view 1 min after the last touch/mouse/scroll/key in the detail window
     const detEl = this.shadowRoot.getElementById("detail");
     if (detEl) ["pointerdown", "pointermove", "touchstart", "touchmove", "wheel", "scroll", "keydown", "click"].forEach((n) => detEl.addEventListener(n, () => this._idleReset(), { capture: true, passive: true }));
 
@@ -806,7 +806,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     clearTimeout(this._dIdle);
     const o = this.shadowRoot && this.shadowRoot.getElementById("detail");
     if (!o || o.style.display === "none") return;
-    this._dIdle = setTimeout(() => this._closeDetail(), this._idleMs || 30000);
+    this._dIdle = setTimeout(() => this._closeDetail(), this._idleMs || 60000);
   }
   _closeDetail() {
     const o = this.shadowRoot.getElementById("detail");
