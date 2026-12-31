@@ -476,7 +476,8 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     this.shadowRoot.addEventListener("change", (ev) => { const t = ev.target; if (t && t.classList && t.classList.contains("hm")) { const v = this._hm(t.value); if (v) t.value = v; } });
     this.shadowRoot.addEventListener("input", (ev) => { if (ev.target && ev.target.classList && ev.target.classList.contains("door-in")) { this._doorDirty = true; this._updDoor(); this._idleReset(); return; } if (ev.target && ev.target.classList && ev.target.classList.contains("hf-in")) { this._hfRead(); this._idleReset(); } });
     this.shadowRoot.addEventListener("click", (ev) => {
-      if (ev.target.id === "detail") { this._closeDetail(); return; }
+      // close on a backdrop click only if the press started there too (not a drag that ends outside the window)
+      if (ev.target.id === "detail") { if (this._downOnBackdrop !== false) this._closeDetail(); return; }
       const btn = ev.target.closest && ev.target.closest("button");
       if (btn) { btn.classList.remove("pressed"); void btn.offsetWidth; btn.classList.add("pressed"); setTimeout(() => btn.classList.remove("pressed"), 700); }
       const t = ev.target.closest("[data-action]");
@@ -524,7 +525,8 @@ class GrankulleEnergyCardV2 extends HTMLElement {
 
     // back to the main view 1 min after the last touch/mouse/scroll/key in the detail window
     const detEl = this.shadowRoot.getElementById("detail");
-    if (detEl) ["pointerdown", "pointermove", "touchstart", "touchmove", "wheel", "scroll", "keydown", "click"].forEach((n) => detEl.addEventListener(n, () => this._idleReset(), { capture: true, passive: true }));
+    if (detEl) detEl.addEventListener("pointerdown", (e) => { this._downOnBackdrop = e.target === detEl; }, true);
+    if (detEl) ["pointerdown", "pointermove", "pointerup", "touchstart", "touchmove", "touchend", "wheel", "scroll", "keydown", "input", "change", "click"].forEach((n) => detEl.addEventListener(n, () => this._idleReset(), { capture: true, passive: true }));
 
     if (!window.__grankulleAct) {
       window.__grankulleAct = Date.now();
