@@ -362,8 +362,13 @@ class GrankulleEnergyCardV2 extends HTMLElement {
           <div class="controls-grid">
             <section id="c-door-sec">
               <h4>Hönslucka</h4>
-              <div class="cstat" id="c-door-mini">–</div>
-              <div class="crow"><button class="cbtn" data-action="detail-open" data-tab="hons" title="Auto/Öppna/Stäng, spärr och tider">🐔 Öppna hönshus ▸</button></div>
+              <div class="door-mini">
+                <div>
+                  <div class="cstat" id="c-door-mini">–</div>
+                  <div class="crow"><button class="cbtn" data-action="detail-open" data-tab="hons" title="Auto/Öppna/Stäng, spärr och tider">🐔 Öppna hönshus ▸</button></div>
+                </div>
+                <div class="door-info" id="c-door-info" data-action="detail-open" data-tab="hons"></div>
+              </div>
             </section>
             <section>
               <h4>Zaptec</h4>
@@ -2199,6 +2204,35 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     this._updDoor();
     this._toast("✓ Skickat · " + parts.join(" "));
   }
+  // the extra facts next to the door status in the control panel
+  _updDoorInfo(st) {
+    const box = this.shadowRoot.getElementById("c-door-info");
+    if (!box) return;
+    const at = st.attributes || {}, now = new Date();
+    const hhmm = (d) => d.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
+    const ct = this._num("coop_temp"), ch = this._num("coop_hum");
+    const climate = ct === null ? "–" : this._n(ct, 1) + " °C" + (ch !== null ? " · " + Math.round(ch) + " %" : "");
+    const rows = [];
+    if (st.state === "unavailable" || st.state === "unknown" || at.ansluten === false) {
+      const since = st.last_changed ? new Date(st.last_changed) : null;
+      rows.push(["Kontakt", "⚠️ nås inte" + (since ? " sedan " + (since.toDateString() === now.toDateString() ? "" : since.toLocaleDateString("sv-SE", { day: "numeric", month: "numeric" }) + " ") + hhmm(since) : "")]);
+      rows.push(["Klimat", climate]);
+    } else {
+      const t = hhmm(now), o = at.oppnar, c = at.stanger, fast = at.fast === true || at.fast === "true";
+      let next = "–";
+      if (at.klocka_ok === false) next = "klockan ej ställd";
+      else if (o && c) next = t < o ? "öppnar " + o : t < c ? "stänger " + c : "öppnar i morgon " + (fast ? "" : "ca ") + o;
+      const sparr = at.sparr === true || at.sparr === "true";
+      const lim = this._num("coop_door_lim");
+      const r = typeof at.rssi === "number" ? at.rssi : null;
+      rows.push(["Nästa", next]);
+      rows.push([fast ? "Fasta tider" : "Solen i dag", o && c ? o + "–" + c : "–"]);
+      rows.push(["Klimat", climate]);
+      rows.push(["Spärr", sparr ? "⛔ till " + (at.sparr_till || "–") : "ingen" + (lim !== null ? " · auto under " + this._n(lim, 0) + " °C" : "")]);
+      rows.push(["Wifi", r === null ? "–" : (r > -60 ? "bra" : r > -75 ? "okej" : "svagt") + " (" + r + " dBm)"]);
+    }
+    box.innerHTML = rows.map((x) => '<div class="srow"><span>' + x[0] + "</span><b>" + x[1] + "</b></div>").join("");
+  }
   _updDoor() {
     const root = this.shadowRoot, el = root.getElementById("c-door-status"), sec = root.getElementById("c-door-sec");
     if (!el) return;
@@ -2210,6 +2244,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       tiles.innerHTML = this._tile("Hönshus nu", this._n(ct, 1) + " °C", ch !== null ? Math.round(ch) + " % luftfuktighet" : "", "g-coop") + this._tile("Ute nu", this._n(out, 1) + " °C", "", "g-temp");
     }
     if (!st) { el.textContent = "Luckan nås inte"; return; }
+    this._updDoorInfo(st);
     const at = st.attributes || {};
     const down = st.state === "unavailable" || st.state === "unknown" || at.ansluten === false;
     const open = /oppen|öppen|open/i.test(st.state);
@@ -3155,6 +3190,11 @@ const STYLE = `
   .hf-in { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 10px; min-height: 46px; padding: 6px 10px; font-size: 18px; font-family: inherit; color-scheme: dark; }
   .hf-in[type=number] { width: 110px; }
   .controls #c-door-sec { grid-column: 1 / -1; }
+  .door-mini { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: flex-start; }
+  .door-info { flex: 1 1 170px; min-width: 0; cursor: pointer; }
+  .door-info .srow { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-size: max(10px, 0.68vw); }
+  .door-info .srow span { opacity: 0.7; white-space: nowrap; }
+  .door-info .srow b { text-align: right; }
   .door-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0; align-items: end; }
   .door-form label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; opacity: 0.9; min-width: 0; }
   .door-form .hf-in { min-height: 34px; font-size: 14px; width: 100%; box-sizing: border-box; padding: 3px 6px; border-radius: 8px; }
