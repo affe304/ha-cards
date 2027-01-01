@@ -2304,7 +2304,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
         if (isFinite(live)) pts.push({ t: now, v: live });
         const vs = pts.map((p) => p.v);
         html += this._dChart("Batteri (V), 7 dagar", [{ name: "Batteri", color: "#3ddc84", pts, d: 2 }, { name: "Lågt under", color: "#ff5a5a", dash: true, pts: [{ t: t0, v: lim }, { t: t1, v: lim }], d: 1 }],
-          { unit: "V", d: 2, h: 200, t0, t1, stepH: 24, min: Math.floor((Math.min(lim, ...vs) - 0.3) * 2) / 2, max: Math.ceil((Math.max(13.5, ...vs) + 0.1) * 2) / 2 });
+          { unit: "V", d: 2, h: 200, t0, t1, stepH: 24, axfmt: (v) => this._n(v, 1), min: Math.floor((Math.min(lim, ...vs) - 0.3) * 2) / 2, max: Math.ceil((Math.max(13.5, ...vs) + 0.1) * 2) / 2 });
       }
       if (door) {
         const pts = [];
@@ -2326,7 +2326,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       h += this._tile("Batteri nu", this._n(bv, 2) + " V", (bv < lim ? '<span style="color:#ff5a5a;font-weight:700">Lågt</span> · ' : "") + "lågt under " + this._n(lim, 1) + " V" + (typeof at.batteri_punkter === "number" ? " · kalibrerat i " + at.batteri_punkter + (at.batteri_punkter === 1 ? " punkt" : " punkter") : ""), "g-info");
     }
     const open = this._num("coop_open_today"), n = this._num("coop_opens_today");
-    if (open !== null) h += this._tile("Öppen i dag", Math.floor(open) + " h " + Math.round((open % 1) * 60) + " min", n !== null ? Math.round(n) + (Math.round(n) === 1 ? " gång öppen" : " gånger öppen") : "", "g-coop");
+    if (open !== null) h += this._tile("Öppen i dag", Math.floor(open) + " h " + Math.round((open % 1) * 60) + " min", n !== null ? Math.round(n) + (Math.round(n) === 1 ? " öppning" : " öppningar") + " (även efter tappad kontakt)" : "", "g-coop");
     return h;
   }
   _updDoor() {
