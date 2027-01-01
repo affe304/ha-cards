@@ -110,6 +110,7 @@ const DEFAULT_ENTITIES = {
   water_valve: "cover.shellyplus2pm_30c9228094c0",
   coop_door: "sensor.honslucka",                    // status from the door's own /status (REST sensor); attrs: lage, sparr, sparr_till, oppnar, stanger, ansluten
   coop_door_lim: "input_number.honslucka_sparr_under_temperatur",
+  coop_batt: "sensor.honslucka_batteri",             // door battery voltage, measured by the door itself
   water_timer: "timer.vattenventil",
   shelly1: "switch.shelly1_c45bbe7774e8",
   shelly2: "switch.shellyplug_s_4022d882ea60",
@@ -369,6 +370,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
                 </div>
                 <div class="door-info" id="c-door-info" data-action="detail-open" data-tab="hons"></div>
               </div>
+              <div class="door-batt" id="c-door-batt" data-action="detail-open" data-tab="hons"></div>
             </section>
             <section>
               <h4>Zaptec</h4>
@@ -443,6 +445,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
           <div class="d-body" id="d-body"></div>
           <div class="d-body" id="d-door" style="display:none">
             <div class="d-tiles" id="c-door-tiles"></div>
+            <div class="door-batt big" id="d-door-batt"></div>
             <div class="door-page">
               <div class="cstat" id="c-door-status">–</div>
               <div class="crow" id="c-door-lage">
@@ -2231,7 +2234,53 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       rows.push(["Spärr", sparr ? "⛔ till " + (at.sparr_till || "–") : "ingen" + (lim !== null ? " · auto under " + this._n(lim, 0) + " °C" : "")]);
       rows.push(["Wifi", r === null ? "–" : (r > -60 ? "bra" : r > -75 ? "okej" : "svagt") + " (" + r + " dBm)"]);
     }
-    box.innerHTML = rows.map((x) => '<div class="srow"><span>' + x[0] + "</span><b>" + x[1] + "</b></div>").join("");
+    box.innerHTML = rows.map((x) => '<div class="srow" data-k="' + x[0] + '"><span>' + x[0] + "</span><b>" + x[1] + "</b></div>").join("");
+  }
+  // door battery: one bar per 3 h over the last 7 calendar days (time-weighted mean, volts only)
+  _updDoorBatt() {
+    const root = this.shadowRoot, boxes = [root.getElementById("c-door-batt"), root.getElementById("d-door-batt")].filter(Boolean);
+    const id = this._e("coop_batt"), st = this._hass && this._hass.states[id];
+    boxes.forEach((b) => { b.style.display = st ? "" : "none"; });
+    if (!st) return;
+    const now = Date.now(), d0 = new Date();
+    d0.setHours(0, 0, 0, 0); d0.setDate(d0.getDate() - 6);
+    const t0 = d0.getTime(), B = 3 * 3600e3, N = 56;
+    if (this._hass.callWS && (!this._battAt || now - this._battAt > 300000)) {
+      this._battAt = now;
+      this._hass.callWS({ type: "history/history_during_period", start_time: new Date(t0).toISOString(), end_time: new Date(now).toISOString(), entity_ids: [id], minimal_response: true, no_attributes: true, significant_changes_only: false })
+        .then((h) => {
+          this._battHist = (h[id] || []).map((x) => { const v = x.lu || x.lc || x.last_updated || x.last_changed; return { t: typeof v === "number" ? v * 1000 : Date.parse(v), v: parseFloat(x.s !== undefined ? x.s : x.state) }; });
+          this._battKey = null; this._updDoorBatt();
+        })
+        .catch(() => { this._battAt = now - 240000; });
+    }
+    const live = parseFloat(st.state), key = st.state + "|" + t0 + "|" + Math.floor(now / B);
+    if (key === this._battKey) return;
+    this._battKey = key;
+    const sum = new Array(N).fill(0), dur = new Array(N).fill(0), h = this._battHist || [];
+    h.forEach((p, i) => {
+      if (!isFinite(p.v)) return;
+      const a = Math.max(p.t, t0), z = Math.min(i + 1 < h.length ? h[i + 1].t : now, now);
+      for (let k = Math.max(0, Math.floor((a - t0) / B)); k < N && t0 + k * B < z; k++) {
+        const w = Math.min(z, t0 + (k + 1) * B) - Math.max(a, t0 + k * B);
+        if (w > 0) { sum[k] += p.v * w; dur[k] += w; }
+      }
+    });
+    const vals = sum.map((x, k) => (dur[k] ? x / dur[k] : null)), seen = vals.filter((v) => v !== null);
+    const lo = Math.floor((Math.min(11.8, ...seen) - 0.1) * 2) / 2, hi = Math.ceil((Math.max(13.5, ...seen) + 0.1) * 2) / 2;
+    const pct = (v) => Math.max(2, Math.min(100, ((v - lo) / (hi - lo)) * 100)).toFixed(1);
+    const day = (k) => this._n(k, 1);
+    const bars = vals.map((v, k) => {
+      if (v === null) return "<i></i>";
+      const when = new Date(t0 + k * B);
+      return '<i class="' + (v < 11.8 ? "low" : v < 12.2 ? "warn" : "ok") + '" style="height:' + pct(v) + '%" title="' + when.toLocaleDateString("sv-SE", { weekday: "short" }) + " " + String(when.getHours()).padStart(2, "0") + ":00 · " + this._n(v, 2) + ' V"></i>';
+    }).join("");
+    let days = "";
+    for (let i = 0; i < 7; i++) { const d = new Date(t0); d.setDate(d.getDate() + i); days += "<span>" + d.toLocaleDateString("sv-SE", { weekday: "short" }) + "</span>"; }
+    const html = '<div class="db-head"><span>Batteri · 7 dagar</span><b>' + (isFinite(live) ? this._n(live, 2) + " V" : "–") + "</b></div>" +
+      '<div class="db-plot"><div class="db-y"><span>' + day(hi) + " V</span><span>" + day(lo) + ' V</span></div><div class="db-bars">' + bars + '<div class="db-lim" style="bottom:' + pct(11.8) + '%" title="Lågt: under 11,8 V"></div></div></div>' +
+      '<div class="db-x">' + days + "</div>";
+    boxes.forEach((b) => { b.innerHTML = html; });
   }
   _updDoor() {
     const root = this.shadowRoot, el = root.getElementById("c-door-status"), sec = root.getElementById("c-door-sec");
@@ -2245,6 +2294,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     }
     if (!st) { el.textContent = "Luckan nås inte"; return; }
     this._updDoorInfo(st);
+    this._updDoorBatt();
     const at = st.attributes || {};
     const down = st.state === "unavailable" || st.state === "unknown" || at.ansluten === false;
     const open = /oppen|öppen|open/i.test(st.state);
@@ -3195,6 +3245,32 @@ const STYLE = `
   .door-info .srow { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-size: max(10px, 0.68vw); }
   .door-info .srow span { opacity: 0.7; white-space: nowrap; }
   .door-info .srow b { text-align: right; }
+  .door-batt { margin-top: 4px; font-size: max(10px, 0.68vw); cursor: pointer; }
+  .door-batt .db-head { display: flex; justify-content: space-between; gap: 8px; }
+  .door-batt .db-head span { opacity: 0.7; }
+  .door-batt .db-plot { display: flex; gap: 5px; height: 34px; margin-top: 2px; }
+  .door-batt .db-y { width: 33px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 9px; line-height: 1; opacity: 0.65; white-space: nowrap; }
+  .door-batt .db-bars { position: relative; flex: 1; display: flex; align-items: flex-end; gap: 1px; min-width: 0; border-bottom: 1px solid rgba(255,255,255,0.25); }
+  .door-batt .db-bars i { flex: 1; min-width: 0; border-radius: 1px 1px 0 0; }
+  .door-batt .db-bars i.ok { background: #4ade80; }
+  .door-batt .db-bars i.warn { background: #fbbf24; }
+  .door-batt .db-bars i.low { background: #f87171; }
+  .door-batt .db-lim { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(248,113,113,0.8); }
+  .door-batt .db-x { display: flex; margin-left: 38px; font-size: 9px; opacity: 0.65; }
+  .door-batt .db-x span { flex: 1; text-align: center; overflow: hidden; }
+  /* smaller screens: make room for the battery bars (climate is also under Sensorer, wifi in the Hönshus view) */
+  @container (max-width: 1500px) {
+    .photo-card.wide .controls .door-mini > div:first-child { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
+    .photo-card.wide .controls .door-mini > div:first-child .crow { margin: 0; }
+    .photo-card.wide .door-info .srow[data-k="Klimat"], .photo-card.wide .door-info .srow[data-k="Wifi"] { display: none; }
+    .photo-card.wide .controls .door-batt .db-plot { height: 22px; }
+  }
+  .door-batt.big { max-width: 760px; margin-top: 14px; font-size: 15px; cursor: default; }
+  .door-batt.big .db-plot { height: 170px; }
+  .door-batt.big .db-y, .door-batt.big .db-x { font-size: 12px; }
+  .door-batt.big .db-y { width: 46px; }
+  .door-batt.big .db-x { margin-left: 51px; }
+
   .door-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0; align-items: end; }
   .door-form label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; opacity: 0.9; min-width: 0; }
   .door-form .hf-in { min-height: 34px; font-size: 14px; width: 100%; box-sizing: border-box; padding: 3px 6px; border-radius: 8px; }
