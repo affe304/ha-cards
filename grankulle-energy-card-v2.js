@@ -111,6 +111,8 @@ const DEFAULT_ENTITIES = {
   coop_door: "sensor.honslucka",                    // status from the door's own /status (REST sensor); attrs: lage, sparr, sparr_till, oppnar, stanger, ansluten
   coop_door_lim: "input_number.honslucka_sparr_under_temperatur",
   coop_batt: "sensor.honslucka_batteri",             // door battery voltage, measured by the door itself
+  coop_open_today: "sensor.honslucka_oppen_idag",
+  coop_opens_today: "sensor.honslucka_oppningar_idag",
   water_timer: "timer.vattenventil",
   shelly1: "switch.shelly1_c45bbe7774e8",
   shelly2: "switch.shellyplug_s_4022d882ea60",
@@ -445,7 +447,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
           <div class="d-body" id="d-body"></div>
           <div class="d-body" id="d-door" style="display:none">
             <div class="d-tiles" id="c-door-tiles"></div>
-            <div class="door-batt big" id="d-door-batt"></div>
+            <div class="door-charts" id="d-door-charts"></div>
             <div class="door-page">
               <div class="cstat" id="c-door-status">–</div>
               <div class="crow" id="c-door-lage">
@@ -481,7 +483,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       </div>
     `;
 
-    this.shadowRoot.addEventListener("change", (ev) => { const t = ev.target; if (t && t.classList && t.classList.contains("hm")) { const v = this._hm(t.value); if (v) t.value = v; } });
+    this.shadowRoot.addEventListener("change", (ev) => { const t = ev.target; if (t && t.classList && t.classList.contains("hm")) { const v = this._parseHm(t.value); if (v) t.value = v; } });
     this.shadowRoot.addEventListener("input", (ev) => { if (ev.target && ev.target.classList && ev.target.classList.contains("door-in")) { this._doorDirty = true; this._updDoor(); this._idleReset(); return; } if (ev.target && ev.target.classList && ev.target.classList.contains("hf-in")) { this._hfRead(); this._idleReset(); } });
     this.shadowRoot.addEventListener("click", (ev) => {
       // close on a backdrop click only if the press started there too (not a drag that ends outside the window)
@@ -933,7 +935,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
       if (!a.length) return;
       let dpath = "";
       a.forEach((p, j) => { const x = X(p.t).toFixed(1), y = (s.y2 ? Y2 : Y)(p.v).toFixed(1); dpath += j === 0 ? "M" + x + " " + y : s.step ? "H" + x + "V" + y : "L" + x + " " + y; });
-      const area = dpath + (s.step ? "H" + X(a[a.length - 1].t + 3600e3).toFixed(1) : "") + "L" + X(a[a.length - 1].t).toFixed(1) + " " + y0.toFixed(1) + "L" + X(a[0].t).toFixed(1) + " " + y0.toFixed(1) + "Z";
+      const area = dpath + (s.step && !s.noTail ? "H" + X(a[a.length - 1].t + 3600e3).toFixed(1) : "") + "L" + X(a[a.length - 1].t).toFixed(1) + " " + y0.toFixed(1) + "L" + X(a[0].t).toFixed(1) + " " + y0.toFixed(1) + "Z";
       if (s.split) {
         defs += '<clipPath id="' + id + "p" + i + '"><rect x="0" y="0" width="' + W + '" height="' + y0.toFixed(1) + '"/></clipPath><clipPath id="' + id + "n" + i + '"><rect x="0" y="' + y0.toFixed(1) + '" width="' + W + '" height="' + H + '"/></clipPath>';
         body += '<path d="' + area + '" fill="' + s.split[0] + '" fill-opacity="0.35" clip-path="url(#' + id + "p" + i + ')"/><path d="' + area + '" fill="' + s.split[1] + '" fill-opacity="0.35" clip-path="url(#' + id + "n" + i + ')"/>';
@@ -963,7 +965,8 @@ class GrankulleEnergyCardV2 extends HTMLElement {
         c.series.forEach((s) => {
           let best = null;
           s.pts.forEach((p) => { if (p.v != null && (!best || Math.abs(p.t - t) < Math.abs(best.t - t))) best = p; });
-          if (best && Math.abs(best.t - t) < (c.t1 - c.t0) / 20) lines.push((s.name ? s.name + ": " : "") + (s.d != null ? best.v.toFixed(s.d) : c.o.d != null ? best.v.toFixed(c.o.d) : best.v.toFixed(2)) + " " + (s.unit || c.o.unit || ""));
+          if (s.hold) { best = null; s.pts.forEach((p) => { if (p.v != null && p.t <= t) best = p; }); }   // a state holds until it changes
+          if (best && (s.hold || Math.abs(best.t - t) < (c.t1 - c.t0) / 20)) lines.push((s.name ? s.name + ": " : "") + (s.fmt ? s.fmt(best.v) : s.d != null ? best.v.toFixed(s.d) : c.o.d != null ? best.v.toFixed(c.o.d) : best.v.toFixed(2)) + (s.fmt ? "" : " " + (s.unit || c.o.unit || "")));
         });
         guide.setAttribute("x1", vx); guide.setAttribute("x2", vx); guide.style.display = "";
         tip.innerHTML = "<b>" + this._dayHm(t) + "</b><br>" + (lines.join("<br>") || "–");
@@ -1336,7 +1339,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     if (ts) { this._hf.lead = ts.lead; if (ts.on) { const s = new Date(ts.start); this._hf.date = this._hfFmtDate(s); this._hf.time = this._hfFmtTime(s); this._hf.hours = ts.hours; } }
   }
   // times are typed as text so they are 24 h everywhere (a native time field follows the browser's language and may show AM/PM)
-  _hm(v) {
+  _parseHm(v) {
     const m = /^(\d{1,2})(?:[:.\s]?(\d{2}))?$/.exec(String(v == null ? "" : v).trim());
     if (!m || +m[1] > 23 || +(m[2] || 0) > 59) return null;
     return String(+m[1]).padStart(2, "0") + ":" + (m[2] || "00");
@@ -1346,7 +1349,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     const r = this.shadowRoot;
     const d = r.getElementById("hf-date"), t = r.getElementById("hf-time"), h = r.getElementById("hf-hours");
     if (d && d.value) this._hf.date = d.value;
-    if (t && t.value) this._hf.time = this._hm(t.value) || t.value;
+    if (t && t.value) this._hf.time = this._parseHm(t.value) || t.value;
     if (h && h.value !== "") { const v = parseFloat(h.value.replace(",", ".")); if (isFinite(v)) this._hf.hours = v; }
     const l = r.getElementById("hf-lead");
     if (l && l.value !== "") { const v = parseFloat(l.value.replace(",", ".")); if (isFinite(v)) this._hf.lead = v; }
@@ -2193,7 +2196,7 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     for (const f of this._doorFields()) {
       const el = this.shadowRoot.getElementById("door-" + f); if (!el || el.value === "") continue;
       let v = el.value;
-      if (el.classList.contains("hm")) { v = this._hm(v); if (!v) { this._toast("Skriv tiden som TT:MM, 00:00–23:59"); return; } el.value = v; }
+      if (el.classList.contains("hm")) { v = this._parseHm(v); if (!v) { this._toast("Skriv tiden som TT:MM, 00:00–23:59"); return; } el.value = v; }
       vals[f] = v;
       if (String(v) !== String(at[f])) parts.push(f + "=" + v);
     }
@@ -2236,51 +2239,95 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     }
     box.innerHTML = rows.map((x) => '<div class="srow" data-k="' + x[0] + '"><span>' + x[0] + "</span><b>" + x[1] + "</b></div>").join("");
   }
-  // door battery: one bar per 3 h over the last 7 calendar days (time-weighted mean, volts only)
-  _updDoorBatt() {
-    const root = this.shadowRoot, boxes = [root.getElementById("c-door-batt"), root.getElementById("d-door-batt")].filter(Boolean);
-    const id = this._e("coop_batt"), st = this._hass && this._hass.states[id];
-    boxes.forEach((b) => { b.style.display = st ? "" : "none"; });
-    if (!st) return;
+  // door history, last 7 calendar days: battery volts and requested door position (open/closed)
+  _updDoorHist() {
+    const root = this.shadowRoot, panel = root.getElementById("c-door-batt"), charts = root.getElementById("d-door-charts");
+    const bid = this._e("coop_batt"), did = this._e("coop_door");
+    const st = this._hass && this._hass.states[bid], door = this._hass && this._hass.states[did];
+    if (panel) panel.style.display = st || door ? "" : "none";
+    if (!st && !door) return;
     const now = Date.now(), d0 = new Date();
     d0.setHours(0, 0, 0, 0); d0.setDate(d0.getDate() - 6);
-    const t0 = d0.getTime(), B = 3 * 3600e3, N = 56;
-    if (this._hass.callWS && (!this._battAt || now - this._battAt > 300000)) {
-      this._battAt = now;
-      this._hass.callWS({ type: "history/history_during_period", start_time: new Date(t0).toISOString(), end_time: new Date(now).toISOString(), entity_ids: [id], minimal_response: true, no_attributes: true, significant_changes_only: false })
+    const t0 = d0.getTime(), span = 7 * 864e5;
+    if (this._hass.callWS && (!this._doorHistAt || now - this._doorHistAt > 300000)) {
+      this._doorHistAt = now;
+      this._hass.callWS({ type: "history/history_during_period", start_time: new Date(t0).toISOString(), end_time: new Date(now).toISOString(), entity_ids: [bid, did], minimal_response: true, no_attributes: true, significant_changes_only: false })
         .then((h) => {
-          this._battHist = (h[id] || []).map((x) => { const v = x.lu || x.lc || x.last_updated || x.last_changed; return { t: typeof v === "number" ? v * 1000 : Date.parse(v), v: parseFloat(x.s !== undefined ? x.s : x.state) }; });
-          this._battKey = null; this._updDoorBatt();
+          const conv = (l) => (l || []).map((x) => { const v = x.lu || x.lc || x.last_updated || x.last_changed; return { t: typeof v === "number" ? v * 1000 : Date.parse(v), s: x.s !== undefined ? x.s : x.state }; });
+          this._doorHist = { batt: conv(h[bid]), door: conv(h[did]) }; this._doorHistKey = null; this._updDoorHist();
         })
-        .catch(() => { this._battAt = now - 240000; });
+        .catch(() => { this._doorHistAt = now - 240000; });
     }
-    const live = parseFloat(st.state), key = st.state + "|" + t0 + "|" + Math.floor(now / B);
-    if (key === this._battKey) return;
-    this._battKey = key;
-    const sum = new Array(N).fill(0), dur = new Array(N).fill(0), h = this._battHist || [];
-    h.forEach((p, i) => {
-      if (!isFinite(p.v)) return;
-      const a = Math.max(p.t, t0), z = Math.min(i + 1 < h.length ? h[i + 1].t : now, now);
-      for (let k = Math.max(0, Math.floor((a - t0) / B)); k < N && t0 + k * B < z; k++) {
-        const w = Math.min(z, t0 + (k + 1) * B) - Math.max(a, t0 + k * B);
-        if (w > 0) { sum[k] += p.v * w; dur[k] += w; }
+    const key = (st ? st.state : "") + "|" + (door ? door.state : "") + "|" + t0 + "|" + Math.floor(now / 300000);
+    if (key === this._doorHistKey) return;
+    this._doorHistKey = key;
+    const H = this._doorHist || { batt: [], door: [] };
+    const live = st ? parseFloat(st.state) : NaN;
+    const att = (door && door.attributes) || {};
+    const lim = typeof att.bl === "number" ? att.bl : 12.6;   // the door's own "low" limit
+    // time-weighted mean of the battery per bucket of B ms
+    const bucket = (B) => {
+      const N = Math.ceil(span / B), sum = new Array(N).fill(0), dur = new Array(N).fill(0);
+      H.batt.forEach((p, i) => {
+        const v = parseFloat(p.s);
+        if (!isFinite(v)) return;
+        const a = Math.max(p.t, t0), z = Math.min(i + 1 < H.batt.length ? H.batt[i + 1].t : now, now);
+        for (let k = Math.max(0, Math.floor((a - t0) / B)); k < N && t0 + k * B < z; k++) {
+          const w = Math.min(z, t0 + (k + 1) * B) - Math.max(a, t0 + k * B);
+          if (w > 0) { sum[k] += v * w; dur[k] += w; }
+        }
+      });
+      return sum.map((x, k) => (dur[k] ? x / dur[k] : null));
+    };
+    // open/closed/unknown periods
+    const isOpen = (s2) => (/^(oppen|öppen|open)$/i.test(s2) ? 1 : /^(stangd|stängd|closed)$/i.test(s2) ? 0 : null);
+    const segs = H.door.map((p, i) => ({ a: Math.max(p.t, t0), z: Math.min(i + 1 < H.door.length ? H.door[i + 1].t : now, now), v: isOpen(p.s) })).filter((x) => x.z > x.a);
+    if (panel) {
+      const B = 3 * 3600e3, vals = bucket(B), seen = vals.filter((v) => v !== null);
+      const lo = Math.floor((Math.min(lim, ...seen) - 0.3) * 2) / 2, hi = Math.ceil((Math.max(13.5, ...seen) + 0.1) * 2) / 2;
+      const pct = (v) => Math.max(2, Math.min(100, ((v - lo) / (hi - lo)) * 100)).toFixed(1);
+      const hm = (t) => { const d = new Date(t); return d.toLocaleDateString("sv-SE", { weekday: "short" }) + " " + d.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" }); };
+      const bars = vals.map((v, k) => (v === null ? "<i></i>" : '<i class="' + (v < lim ? "low" : v < lim + 0.4 ? "warn" : "ok") + '" style="height:' + pct(v) + '%" title="' + hm(t0 + k * B) + " · " + this._n(v, 2) + ' V"></i>')).join("");
+      const line = segs.filter((x) => x.v !== null).map((x) => '<i class="' + (x.v ? "open" : "shut") + '" style="left:' + (((x.a - t0) / span) * 100).toFixed(2) + "%;width:" + (((x.z - x.a) / span) * 100).toFixed(2) + '%" title="' + (x.v ? "Öppen " : "Stängd ") + hm(x.a) + "–" + hm(x.z) + '"></i>').join("");
+      let days = "";
+      for (let i = 0; i < 7; i++) { const d = new Date(t0); d.setDate(d.getDate() + i); days += "<span>" + d.toLocaleDateString("sv-SE", { weekday: "short" }) + "</span>"; }
+      panel.innerHTML = (st ? '<div class="db-head"><span>Batteri · 7 dagar</span><b>' + (isFinite(live) ? this._n(live, 2) + " V" : "–") + "</b></div>" +
+        '<div class="db-plot"><div class="db-y"><span>' + this._n(hi, 1) + " V</span><span>" + this._n(lo, 1) + ' V</span></div><div class="db-bars">' + bars + '<div class="db-lim" style="bottom:' + pct(lim) + '%" title="Lågt: under ' + this._n(lim, 1) + ' V"></div></div></div>' : "") +
+        '<div class="db-line" title="Luckan: grönt öppen, grått stängd"><span>Lucka</span><div>' + line + "</div></div>" +
+        '<div class="db-x">' + days + "</div>";
+    }
+    if (charts) {
+      const t1 = now;
+      let html = "";
+      if (st) {
+        const pts = bucket(3600e3).map((v, k) => ({ t: Math.min(t0 + k * 3600e3 + 1800e3, now), v })).filter((p) => p.v !== null);
+        if (isFinite(live)) pts.push({ t: now, v: live });
+        const vs = pts.map((p) => p.v);
+        html += this._dChart("Batteri (V), 7 dagar", [{ name: "Batteri", color: "#3ddc84", pts, d: 2 }, { name: "Lågt under", color: "#ff5a5a", dash: true, pts: [{ t: t0, v: lim }, { t: t1, v: lim }], d: 1 }],
+          { unit: "V", d: 2, h: 200, t0, t1, stepH: 24, min: Math.floor((Math.min(lim, ...vs) - 0.3) * 2) / 2, max: Math.ceil((Math.max(13.5, ...vs) + 0.1) * 2) / 2 });
       }
-    });
-    const vals = sum.map((x, k) => (dur[k] ? x / dur[k] : null)), seen = vals.filter((v) => v !== null);
-    const lo = Math.floor((Math.min(11.8, ...seen) - 0.1) * 2) / 2, hi = Math.ceil((Math.max(13.5, ...seen) + 0.1) * 2) / 2;
-    const pct = (v) => Math.max(2, Math.min(100, ((v - lo) / (hi - lo)) * 100)).toFixed(1);
-    const day = (k) => this._n(k, 1);
-    const bars = vals.map((v, k) => {
-      if (v === null) return "<i></i>";
-      const when = new Date(t0 + k * B);
-      return '<i class="' + (v < 11.8 ? "low" : v < 12.2 ? "warn" : "ok") + '" style="height:' + pct(v) + '%" title="' + when.toLocaleDateString("sv-SE", { weekday: "short" }) + " " + String(when.getHours()).padStart(2, "0") + ":00 · " + this._n(v, 2) + ' V"></i>';
-    }).join("");
-    let days = "";
-    for (let i = 0; i < 7; i++) { const d = new Date(t0); d.setDate(d.getDate() + i); days += "<span>" + d.toLocaleDateString("sv-SE", { weekday: "short" }) + "</span>"; }
-    const html = '<div class="db-head"><span>Batteri · 7 dagar</span><b>' + (isFinite(live) ? this._n(live, 2) + " V" : "–") + "</b></div>" +
-      '<div class="db-plot"><div class="db-y"><span>' + day(hi) + " V</span><span>" + day(lo) + ' V</span></div><div class="db-bars">' + bars + '<div class="db-lim" style="bottom:' + pct(11.8) + '%" title="Lågt: under 11,8 V"></div></div></div>' +
-      '<div class="db-x">' + days + "</div>";
-    boxes.forEach((b) => { b.innerHTML = html; });
+      if (door) {
+        const pts = [];
+        segs.forEach((x) => { if (x.v !== null) pts.push({ t: x.a, v: x.v }); });
+        const last = segs[segs.length - 1];
+        if (last && last.v !== null) pts.push({ t: now, v: last.v });
+        html += this._dChart("Luckan öppen/stängd (begärt läge), 7 dagar", [{ color: "#3ddc84", pts, step: true, area: true, hold: true, noTail: true, fmt: (v) => (v ? "Öppen" : "Stängd") }],
+          { unit: "", d: 0, h: 120, t0, t1, stepH: 24, min: 0, max: 1.15, axfmt: (v) => (v === 0 ? "Stängd" : v === 1 ? "Öppen" : ""), bands: segs.filter((x) => x.v === null).map((x) => ({ t0: x.a, t1: x.z, color: "#9aa0a6" })) });
+      }
+      charts.innerHTML = html;
+      this._wireCharts();
+    }
+  }
+  _doorTiles() {
+    let h = "";
+    const bv = this._num("coop_batt"), door = this._st("coop_door"), at = (door && door.attributes) || {};
+    if (bv !== null) {
+      const lim = typeof at.bl === "number" ? at.bl : 12.6;
+      h += this._tile("Batteri nu", this._n(bv, 2) + " V", (bv < lim ? '<span style="color:#ff5a5a;font-weight:700">Lågt</span> · ' : "") + "lågt under " + this._n(lim, 1) + " V" + (typeof at.batteri_punkter === "number" ? " · kalibrerat i " + at.batteri_punkter + (at.batteri_punkter === 1 ? " punkt" : " punkter") : ""), "g-info");
+    }
+    const open = this._num("coop_open_today"), n = this._num("coop_opens_today");
+    if (open !== null) h += this._tile("Öppen i dag", Math.floor(open) + " h " + Math.round((open % 1) * 60) + " min", n !== null ? Math.round(n) + (Math.round(n) === 1 ? " gång öppen" : " gånger öppen") : "", "g-coop");
+    return h;
   }
   _updDoor() {
     const root = this.shadowRoot, el = root.getElementById("c-door-status"), sec = root.getElementById("c-door-sec");
@@ -2290,11 +2337,11 @@ class GrankulleEnergyCardV2 extends HTMLElement {
     const tiles = root.getElementById("c-door-tiles");
     if (tiles) {
       const ct = this._num("coop_temp"), ch = this._num("coop_hum"), out = this._num("weather_temp");
-      tiles.innerHTML = this._tile("Hönshus nu", this._n(ct, 1) + " °C", ch !== null ? Math.round(ch) + " % luftfuktighet" : "", "g-coop") + this._tile("Ute nu", this._n(out, 1) + " °C", "", "g-temp");
+      tiles.innerHTML = this._tile("Hönshus nu", this._n(ct, 1) + " °C", ch !== null ? Math.round(ch) + " % luftfuktighet" : "", "g-coop") + this._tile("Ute nu", this._n(out, 1) + " °C", "", "g-temp") + this._doorTiles();
     }
     if (!st) { el.textContent = "Luckan nås inte"; return; }
     this._updDoorInfo(st);
-    this._updDoorBatt();
+    this._updDoorHist();
     const at = st.attributes || {};
     const down = st.state === "unavailable" || st.state === "unknown" || at.ansluten === false;
     const open = /oppen|öppen|open/i.test(st.state);
@@ -3256,20 +3303,22 @@ const STYLE = `
   .door-batt .db-bars i.warn { background: #fbbf24; }
   .door-batt .db-bars i.low { background: #f87171; }
   .door-batt .db-lim { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(248,113,113,0.8); }
+  .door-batt .db-line { display: flex; align-items: center; gap: 5px; margin-top: 3px; }
+  .door-batt .db-line > span { width: 33px; font-size: 9px; text-align: right; opacity: 0.65; }
+  .door-batt .db-line > div { position: relative; flex: 1; height: 7px; border-radius: 2px; overflow: hidden; background: rgba(255,255,255,0.06); }
+  .door-batt .db-line i { position: absolute; top: 0; bottom: 0; }
+  .door-batt .db-line i.open { background: #3ddc84; }
+  .door-batt .db-line i.shut { background: #7b8794; }
+  .door-charts { max-width: 860px; margin-top: 4px; }
   .door-batt .db-x { display: flex; margin-left: 38px; font-size: 9px; opacity: 0.65; }
   .door-batt .db-x span { flex: 1; text-align: center; overflow: hidden; }
   /* smaller screens: make room for the battery bars (climate is also under Sensorer, wifi in the Hönshus view) */
   @container (max-width: 1500px) {
     .photo-card.wide .controls .door-mini > div:first-child { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
     .photo-card.wide .controls .door-mini > div:first-child .crow { margin: 0; }
-    .photo-card.wide .door-info .srow[data-k="Klimat"], .photo-card.wide .door-info .srow[data-k="Wifi"] { display: none; }
-    .photo-card.wide .controls .door-batt .db-plot { height: 22px; }
+    .photo-card.wide .door-info .srow[data-k="Klimat"], .photo-card.wide .door-info .srow[data-k="Wifi"], .photo-card.wide .door-info .srow[data-k="Solen i dag"], .photo-card.wide .door-info .srow[data-k="Fasta tider"] { display: none; }
+    .photo-card.wide .controls .door-batt .db-plot { height: 20px; }
   }
-  .door-batt.big { max-width: 760px; margin-top: 14px; font-size: 15px; cursor: default; }
-  .door-batt.big .db-plot { height: 170px; }
-  .door-batt.big .db-y, .door-batt.big .db-x { font-size: 12px; }
-  .door-batt.big .db-y { width: 46px; }
-  .door-batt.big .db-x { margin-left: 51px; }
 
   .door-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0; align-items: end; }
   .door-form label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; opacity: 0.9; min-width: 0; }
